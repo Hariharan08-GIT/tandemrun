@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { adapters as realAdapters } from './adapters/index.ts';
+import { WRITE_RULES } from './prompts.ts';
 import { dataDir, type FoundryConfig } from './config.ts';
 import {
   decisionPrompt, extractJson, fallbackPlan, houseRules, planPrompt, repairPrompt, validateDecision, validatePlan,
@@ -27,7 +28,7 @@ export type RunEvent =
   | { kind: 'step_started'; id: string; agent: AgentId; slot: string; mode: AccessMode }
   | { kind: 'step_failover'; id: string; from: string; reason: string }
   | { kind: 'step_heartbeat'; id: string; agent: AgentId; elapsedSec: number; idleSec: number }
-  | { kind: 'step_finished'; id: string; agent: AgentId; ok: boolean; status: StepStatus; summary: string; durationMs: number }
+  | { kind: 'step_finished'; id: string; agent: AgentId; ok: boolean; status: StepStatus; summary: string; durationMs: number; changed?: boolean }
   | { kind: 'verify'; ok: boolean; cmd: string; output: string }
   | { kind: 'deciding'; round: number }
   | { kind: 'decision'; round: number; action: Decision['action']; reason: string; by: 'head' | 'kernel' }
@@ -38,6 +39,8 @@ export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 export interface StepResult {
   id: string; agent: AgentId; mode: AccessMode; goal: string; round: number;
   status: StepStatus; slot?: string; summary: string; text: string; durationMs: number; attempts: string[];
+  /** Write steps only: did the step actually change any file? (An agent can claim success without editing.) */
+  changed?: boolean;
 }
 
 export interface RunReport {
@@ -177,7 +180,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
       `You are step "${def.id}" in a team of coding agents working on a git repository (your current directory).`,
       def.mode === 'read'
         ? 'Do NOT modify any files. Inspect, research or review only.'
-        : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.',
+        : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.\n' + WRITE_RULES,
       `OVERALL TASK: ${opts.task}`,
       houseRules(cfg, false, def.agent).trim(),
       `YOUR GOAL: ${def.goal}`,
@@ -203,11 +206,13 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
       s.status = 'failed'; s.summary = `failed: ${err}`; s.text = r.result?.text ?? '';
     }
     if (def.mode === 'write') {
-      commitAll(wt, `foundry ${def.id} (${def.agent}${s.status === 'done' ? '' : ', failed — partial'}): ${def.goal.slice(0, 60)}`);
+      s.changed = commitAll(wt, `foundry ${def.id} (${def.agent}${s.status === 'done' ? '' : ', failed — partial'}): ${def.goal.slice(0, 60)}`);
       refreshChanges();
+      // An agent can report success without having edited anything; make that visible to the head, the UI and the CLI.
+      if (s.status === 'done' && !s.changed) s.summary = '⚠ reported success but changed no files. ' + s.summary;
     }
     store.upsertStep({ runId: id, id: def.id, round: s.round, agent: def.agent, slot: s.slot ?? null, mode: def.mode, goal: def.goal, status: s.status, summary: s.summary, endedAt: Date.now() });
-    emit({ kind: 'step_finished', id: def.id, agent: def.agent, ok: s.status === 'done', status: s.status, summary: s.summary, durationMs: s.durationMs });
+    emit({ kind: 'step_finished', id: def.id, agent: def.agent, ok: s.status === 'done', status: s.status, summary: s.summary, durationMs: s.durationMs, changed: s.changed });
   };
 
   const addSteps = (defs: PlanStep[], round: number) => {

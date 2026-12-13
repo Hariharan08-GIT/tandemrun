@@ -8,7 +8,7 @@ import { BENCHMARKS, Store } from '@foundry/core';
 import { startDaemon } from '../src/server.ts';
 import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from '../../core/test/helpers.ts';
 
-const benchOf = (c: Ctx) => BENCHMARKS.find((b) => b.prompt === c.prompt);
+const benchOf = (c: Ctx) => BENCHMARKS.find((b) => c.prompt.startsWith(b.prompt));
 const solveBench = (c: Ctx): Behavior => {
   const t = benchOf(c)!;
   if (t.mode === 'write') { const [n, b] = Object.entries(t.reference!)[0]!; return { writes: [n, b], reply: 'done' }; }

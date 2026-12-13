@@ -7,7 +7,7 @@ import { BENCHMARKS, DEFAULTS, SlotPool, Store, runCalibration, type Calibration
 import { fake, slot, type Ctx } from './helpers.ts';
 
 process.env.FOUNDRY_DATA = mkdtempSync(join(tmpdir(), 'fcal-'));
-const taskOf = (c: Ctx) => BENCHMARKS.find((b) => b.prompt === c.prompt)!;
+const taskOf = (c: Ctx) => BENCHMARKS.find((b) => c.prompt.startsWith(b.prompt))!;
 const cfg = (): FoundryConfig => structuredClone(DEFAULTS);
 
 /** Solves every task correctly. */

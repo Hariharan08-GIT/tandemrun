@@ -11,3 +11,4 @@ export * from './project.ts';
 export * from './benchmarks.ts';
 export * from './presets.ts';
 export * from './calibration.ts';
+export * from './prompts.ts';

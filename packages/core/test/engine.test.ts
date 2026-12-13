@@ -257,3 +257,30 @@ test('engine: per-agent model/effort and house rules reach the right agents; mea
   const reviewCall = seen.claude!.find((x) => /YOUR GOAL: do s2/.test(x.prompt))!;
   assert.match(reviewCall.prompt, /GLOBAL-RULE/); assert.ok(!/AGY-ONLY-RULE/.test(reviewCall.prompt), 'agent-specific rules stay with their agent');
 });
+
+test('engine: a write step that reports success but changes nothing is flagged, and the run is not ok', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) }
+      : isDecide(c) ? { reply: JSON.stringify({ action: 'give_up', reason: 'nothing was built' }) } : { reply: 'APPROVE' },
+    agy: () => ({ reply: 'I fixed everything!' }), // claims success, edits nothing
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  const s1 = report.steps.find((s) => s.id === 's1')!;
+  assert.equal(s1.status, 'done');
+  assert.equal(s1.changed, false);
+  assert.match(s1.summary, /reported success but changed no files/);
+  assert.equal((r.events.find((e) => e.kind === 'step_finished' && (e as any).id === 's1') as any).changed, false);
+  assert.equal(report.ok, false);
+  assert.ok(r.headCalls.includes('decide'), 'the head is consulted instead of the run being called clean');
+});
+
+test('engine: write steps are told how to edit and not to claim unmade changes', async () => {
+  const { repo } = makeRepo();
+  const prompts: string[] = [];
+  const r = rig({ claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' },
+    agy: (c) => { prompts.push(c.prompt); return { writes: ['f.txt', '1'] }; } });
+  await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.match(prompts[0]!, /file-editing tools/);
+  assert.match(prompts[0]!, /do not claim you ran it/);
+});

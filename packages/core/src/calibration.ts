@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { adapters as realAdapters } from './adapters/index.ts';
 import { benchmarksFor, scoreNormalized, writeFiles, type BenchTask } from './benchmarks.ts';
 import { dataDir, type FoundryConfig } from './config.ts';
+import { WRITE_RULES } from './prompts.ts';
 import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
 import { killAgents, runAgent } from './runner.ts';
 import type { Store } from './store.ts';
@@ -60,7 +61,7 @@ export async function runCalibration(cfg: FoundryConfig, opts: { mode: 'quick' |
       try { lease = await pool.acquire(agent, 120_000); } catch (e) { err = e instanceof PoolExhausted ? e.message : String((e as Error).message); break; }
       slotId = lease.slot.id;
       result = await runAgent(adaptersMap[agent], lease.slot, {
-        prompt: task.prompt, cwd: dir, mode: task.mode, tag: runId, timeoutMs: taskTimeout, stallMs: Math.min(taskTimeout, 2 * 60_000),
+        prompt: task.mode === 'write' ? `${task.prompt}\n\n${WRITE_RULES}` : task.prompt, cwd: dir, mode: task.mode, tag: runId, timeoutMs: taskTimeout, stallMs: Math.min(taskTimeout, 2 * 60_000),
         model: settings.model || undefined, effort: settings.effort || undefined,
       });
       const login = result.events.some((e) => e.type === 'error' && /needs login/.test(e.message));

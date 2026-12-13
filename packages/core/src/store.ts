@@ -16,6 +16,7 @@ export interface RunRow {
   id: string; task: string; repo: string; branch: string; worktree: string;
   status: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
   ok: number | null; startedAt: number; finishedAt: number | null;
+  base: string | null; testCmd: string | null; reason: string | null; pid: number | null;
 }
 export interface StepRow {
   runId: string; id: string; round: number; agent: string; slot: string | null; mode: string;
@@ -46,26 +47,46 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
     this.db.exec(SCHEMA);
-    // A run still marked 'running' when we start was killed mid-flight.
-    this.db.prepare(`UPDATE runs SET status='interrupted', finished_at=? WHERE status='running'`).run(Date.now());
+    this.migrate();
+    this.reapInterrupted();
+  }
+
+  /** Additive migrations for databases created by earlier phases. */
+  private migrate() {
+    const cols = (this.db.prepare('PRAGMA table_info(runs)').all() as { name: string }[]).map((c) => c.name);
+    for (const [name, type] of [['base', 'TEXT'], ['test_cmd', 'TEXT'], ['reason', 'TEXT'], ['pid', 'INTEGER']] as const)
+      if (!cols.includes(name)) this.db.exec(`ALTER TABLE runs ADD COLUMN ${name} ${type}`);
+  }
+
+  /**
+   * A run still marked 'running' whose owning process is gone was killed mid-flight.
+   * Runs owned by a live process (e.g. a CLI run in another terminal) are left alone.
+   */
+  reapInterrupted() {
+    const rows = this.db.prepare(`SELECT id, pid FROM runs WHERE status='running'`).all() as { id: string; pid: number | null }[];
+    for (const r of rows) {
+      let alive = false;
+      if (r.pid) { try { process.kill(r.pid, 0); alive = true; } catch (e: any) { alive = e?.code === 'EPERM'; } }
+      if (!alive) this.db.prepare(`UPDATE runs SET status='interrupted', finished_at=? WHERE id=?`).run(Date.now(), r.id);
+    }
   }
 
   close() { this.db.close(); }
 
   // ---- runs
-  createRun(r: Pick<RunRow, 'id' | 'task' | 'repo' | 'branch' | 'worktree'>) {
-    this.db.prepare(`INSERT INTO runs(id,task,repo,branch,worktree,status,started_at) VALUES(?,?,?,?,?, 'running', ?)`)
-      .run(r.id, r.task, r.repo, r.branch, r.worktree, Date.now());
+  createRun(r: Pick<RunRow, 'id' | 'task' | 'repo' | 'branch' | 'worktree'> & { base?: string; testCmd?: string }) {
+    this.db.prepare(`INSERT INTO runs(id,task,repo,branch,worktree,status,started_at,base,test_cmd,pid) VALUES(?,?,?,?,?, 'running', ?,?,?,?)`)
+      .run(r.id, r.task, r.repo, r.branch, r.worktree, Date.now(), r.base ?? null, r.testCmd ?? null, process.pid);
   }
-  finishRun(id: string, status: RunRow['status'], ok: boolean) {
-    this.db.prepare(`UPDATE runs SET status=?, ok=?, finished_at=? WHERE id=?`).run(status, ok ? 1 : 0, Date.now(), id);
+  finishRun(id: string, status: RunRow['status'], ok: boolean, reason = '') {
+    this.db.prepare(`UPDATE runs SET status=?, ok=?, finished_at=?, reason=? WHERE id=?`).run(status, ok ? 1 : 0, Date.now(), reason, id);
   }
   listRuns(limit = 20): RunRow[] {
-    return this.db.prepare(`SELECT id,task,repo,branch,worktree,status,ok,started_at AS startedAt,finished_at AS finishedAt
+    return this.db.prepare(`SELECT id,task,repo,branch,worktree,status,ok,started_at AS startedAt,finished_at AS finishedAt,base,test_cmd AS testCmd,reason,pid
       FROM runs ORDER BY started_at DESC LIMIT ?`).all(limit) as unknown as RunRow[];
   }
   getRun(idOrPrefix: string): RunRow | undefined {
-    return this.db.prepare(`SELECT id,task,repo,branch,worktree,status,ok,started_at AS startedAt,finished_at AS finishedAt
+    return this.db.prepare(`SELECT id,task,repo,branch,worktree,status,ok,started_at AS startedAt,finished_at AS finishedAt,base,test_cmd AS testCmd,reason,pid
       FROM runs WHERE id LIKE ? ORDER BY started_at DESC LIMIT 1`).get(idOrPrefix + '%') as unknown as RunRow | undefined;
   }
 

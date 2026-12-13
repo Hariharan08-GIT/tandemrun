@@ -21,6 +21,8 @@ export interface RunOpts {
   timeoutMs: number;
   /** Kill the agent if it produces no output at all for this long. 0/undefined = off. */
   stallMs?: number;
+  /** Groups agent processes (usually the run id) so one run can be stopped without touching others. */
+  tag?: string;
   /** Called on any raw output (used for heartbeats / monitoring). */
   onActivity?: () => void;
 }

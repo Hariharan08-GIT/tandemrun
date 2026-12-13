@@ -1,12 +1,16 @@
 import { spawn } from 'node:child_process';
 import type { Adapter, AgentEvent, RunOpts, RunResult, Slot } from './types.ts';
 
-const live = new Set<number>();
+const live = new Map<number, string>();
 let hooked = false;
 /** Kill every agent process group we started. Safe to call repeatedly. */
 export function killAllAgents(): void {
-  for (const pid of live) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }
+  for (const pid of live.keys()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }
   live.clear();
+}
+/** Kill only the agents started with this tag (one run). */
+export function killAgents(tag: string): void {
+  for (const [pid, t] of live) if (t === tag) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } live.delete(pid); }
 }
 function hookExit() {
   if (hooked) return;
@@ -57,7 +61,7 @@ export async function runAgent(
     let timedOut = false;
     let stalled = false;
     let stderr = '';
-    if (child.pid) live.add(child.pid);
+    if (child.pid) live.set(child.pid, opts.tag ?? '');
     let buf = '';
 
     const killTree = () => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ } };

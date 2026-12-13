@@ -7,7 +7,7 @@ import {
   type Decision, type Digest, type Plan, type PlanStep,
 } from './plan.ts';
 import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
-import { runAgent } from './runner.ts';
+import { killAgents, runAgent } from './runner.ts';
 import { Store } from './store.ts';
 import type { AccessMode, Adapter, AgentId, RunResult, Slot } from './types.ts';
 import {
@@ -21,7 +21,8 @@ export type RunEvent =
   | { kind: 'planning'; head: AgentId }
   | { kind: 'plan'; source: 'head' | 'fallback'; note?: string; steps: PlanStep[] }
   | { kind: 'awaiting_approval' }
-  | { kind: 'cancelled' }
+  | { kind: 'cancelled'; reason: string }
+  | { kind: 'setup'; ok: boolean; cmd: string; output: string }
   | { kind: 'step_waiting'; id: string; agent: AgentId; reason: string }
   | { kind: 'step_started'; id: string; agent: AgentId; slot: string; mode: AccessMode }
   | { kind: 'step_failover'; id: string; from: string; reason: string }
@@ -56,9 +57,17 @@ export interface EngineDeps {
   /** How long a step may wait for a busy/cooling slot before failing. */
   poolWaitMs?: number;
   heartbeatMs?: number;
+  /** Abort to stop the run: kills this run's agents, skips pending steps, keeps the branch. */
+  signal?: AbortSignal;
 }
 
-export interface RunOptions { task: string; repoDir: string; testCmd?: string }
+export interface RunOptions {
+  task: string; repoDir: string;
+  /** Run by the kernel after write steps (never supplied by an LLM). */
+  testCmd?: string;
+  /** Run once in the fresh worktree before planning (e.g. install dependencies). */
+  setupCmd?: string;
+}
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '\n…[truncated]' : s);
 const newId = () => new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
@@ -75,7 +84,9 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
 
   const id = newId();
   const wt: Worktree = createWorktree(opts.repoDir, id);
-  store.createRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path });
+  store.createRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path, base: wt.base, testCmd: opts.testCmd });
+  const aborted = () => deps.signal?.aborted === true;
+  deps.signal?.addEventListener('abort', () => killAgents(id), { once: true });
   const emit = (e: RunEvent) => { store.addEvent(id, e.kind, e); deps.onEvent?.(e); };
   emit({ kind: 'run_started', runId: id, branch: wt.branch, task: opts.task });
 
@@ -88,7 +99,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
   let rounds = 0;
 
   const finish = (ok: boolean, reason: string, cancelled = false): RunReport => {
-    store.finishRun(id, cancelled ? 'cancelled' : ok ? 'done' : 'failed', ok);
+    store.finishRun(id, cancelled ? 'cancelled' : ok ? 'done' : 'failed', ok, reason);
     emit({ kind: 'run_finished', ok, reason });
     return {
       id, task: opts.task, branch: wt.branch, worktree: wt.path, base: wt.base, ok, reason, planSource, rounds, cancelled,
@@ -120,7 +131,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
       let result: RunResult;
       try {
         result = await runAgent(adaptersMap[agent], lease.slot, {
-          prompt, cwd: wt.path, mode, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
+          prompt, cwd: wt.path, mode, tag: id, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
           onActivity: () => { lastActivity = Date.now(); },
         });
       } finally { clearInterval(hb); }
@@ -211,6 +222,14 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
     const running = new Map<string, Promise<void>>();
     const mine = () => order.map((i) => steps.get(i)!).filter((s) => s.round === round);
     for (;;) {
+      if (aborted()) {
+        for (const s of mine()) if (s.status === 'pending') {
+          s.status = 'skipped'; s.summary = 'skipped: stopped by user';
+          store.upsertStep({ runId: id, id: s.id, round, agent: s.agent, slot: null, mode: s.mode, goal: s.goal, status: 'skipped', summary: s.summary, endedAt: Date.now() });
+        }
+        if (running.size) await Promise.allSettled(running.values());
+        return;
+      }
       for (const s of mine()) {
         if (s.status !== 'pending') continue;
         const bad = s.def.needs.map((n) => steps.get(n)!).find((n) => n.status === 'failed' || n.status === 'skipped');
@@ -254,20 +273,31 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
   };
 
   try {
+    // ---- 0. setup (fresh worktrees have no node_modules etc.); failure is a warning, not fatal
+    if (opts.setupCmd) {
+      try {
+        const { stdout, stderr } = await execFileP('sh', ['-c', opts.setupCmd], { cwd: wt.path, timeout: 10 * 60_000, maxBuffer: 4_000_000 });
+        emit({ kind: 'setup', ok: true, cmd: opts.setupCmd, output: clip(stdout + stderr, 1500) });
+      } catch (e: any) {
+        emit({ kind: 'setup', ok: false, cmd: opts.setupCmd, output: clip(String(e.stderr ?? e.message), 1500) });
+      }
+    }
+
     // ---- 1. plan
     emit({ kind: 'planning', head });
     const rules = { available, maxSteps: cfg.maxSteps };
     let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt)), (raw) => validatePlan(raw, rules));
     if (!plan) { plan = fallbackPlan(opts.task, cfg, available); planSource = 'fallback'; }
+    if (aborted()) { emit({ kind: 'cancelled', reason: 'stopped by user' }); return finish(false, 'stopped by user', true); }
     emit({ kind: 'plan', source: planSource, note: plan.note, steps: plan.steps });
 
     if (cfg.autonomy === 'approve') {
       emit({ kind: 'awaiting_approval' });
       const yes = deps.approve ? await deps.approve(plan) : false;
       if (!yes) {
-        emit({ kind: 'cancelled' });
+        emit({ kind: 'cancelled', reason: aborted() ? 'stopped by user' : 'plan declined' });
         removeWorktree(wt, true);
-        return finish(false, 'cancelled before running (approval declined)', true);
+        return finish(false, aborted() ? 'stopped by user' : 'cancelled before running (plan declined)', true);
       }
     }
 
@@ -277,6 +307,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
       rounds = round;
       await executeRound(round);
       refreshChanges();
+      if (aborted()) { emit({ kind: 'cancelled', reason: 'stopped by user' }); return finish(false, 'stopped by user (work so far is kept on the branch)', true); }
       if ([...steps.values()].some((s) => s.mode === 'write' && s.status === 'done')) lastVerify = await runVerify();
 
       const all = order.map((i) => steps.get(i)!);

@@ -185,3 +185,53 @@ test('engine: head not installed -> another agent becomes the head', async () =>
   const report = await runTask(cfg({ head: 'claude' }), { task: 't', repoDir: repo }, r.deps);
   assert.equal(report.ok, true, report.reason);
 });
+
+test('engine: stopping a run kills its agent, skips the rest, keeps the branch', async () => {
+  const { repo, g } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' },
+    agy: () => ({ hang: true }),
+  });
+  const ac = new AbortController();
+  r.deps.signal = ac.signal;
+  const t0 = Date.now();
+  setTimeout(() => ac.abort(), 700);
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.ok(Date.now() - t0 < 6000, 'did not wait for the hung agent');
+  assert.equal(report.cancelled, true);
+  assert.equal(report.ok, false);
+  assert.equal(report.steps.find((s) => s.id === 's2')!.status, 'skipped');
+  assert.equal(r.store.getRun(report.id)!.status, 'cancelled');
+  assert.match(g('branch', '--list', 'foundry/*'), /foundry\//, 'branch kept');
+});
+
+test('engine: setup command runs in the worktree before planning; failure is a warning only', async () => {
+  const { repo } = makeRepo();
+  const mk = () => rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' },
+    agy: () => ({ writes: ['f.txt', '1'] }),
+  });
+  let r = mk();
+  let report = await runTask(cfg(), { task: 't', repoDir: repo, setupCmd: 'echo installed > deps.txt' }, r.deps);
+  const setup = r.events.find((e) => e.kind === 'setup') as any;
+  assert.equal(setup.ok, true);
+  assert.equal(r.events.findIndex((e) => e.kind === 'setup') < r.events.findIndex((e) => e.kind === 'plan'), true);
+  assert.equal(report.ok, true, report.reason);
+  r = mk();
+  report = await runTask(cfg(), { task: 't', repoDir: repo, setupCmd: 'exit 3' }, r.deps);
+  assert.equal((r.events.find((e) => e.kind === 'setup') as any).ok, false);
+  assert.equal(report.ok, true, 'run continues despite failed setup');
+});
+
+test('engine: run row records base, test command and the final reason', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' },
+    agy: () => ({ writes: ['f.txt', '1'] }),
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo, testCmd: 'test -f f.txt' }, r.deps);
+  const row = r.store.getRun(report.id)!;
+  assert.equal(row.base, report.base);
+  assert.equal(row.testCmd, 'test -f f.txt');
+  assert.match(row.reason!, /review approved/);
+});

@@ -24,9 +24,39 @@ test('store: runs left "running" are marked interrupted on next open; slot healt
   const a = new Store(path);
   a.createRun({ id: 'r1', task: 't', repo: '/r', branch: 'b', worktree: '/w' });
   a.putSlot({ slotId: 'agy:2', cooldownUntil: 99, fails: 2, reason: 'quota', lastUsed: 5, uses: 7 });
+  a.db.prepare(`UPDATE runs SET pid=2147483000 WHERE id='r1'`).run(); // its owner process is gone
   a.close();
   const b = new Store(path);
   assert.equal(b.getRun('r1')!.status, 'interrupted');
   assert.equal(b.getSlot('agy:2')!.fails, 2);
   b.close();
 });
+
+test('store: a run owned by a live process is NOT marked interrupted by another process opening the db', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'fdb-')), 'f.db');
+  const a = new Store(path);
+  a.createRun({ id: 'live', task: 't', repo: '/r', branch: 'b', worktree: '/w', base: 'abc', testCmd: 'npm test' });
+  const other = new Store(path); // e.g. `foundry runs` in a second terminal
+  assert.equal(other.getRun('live')!.status, 'running');
+  assert.equal(other.getRun('live')!.base, 'abc');
+  // simulate the owner dying: pid that cannot exist
+  a.db.prepare(`UPDATE runs SET pid=2147483000 WHERE id='live'`).run();
+  other.reapInterrupted();
+  assert.equal(other.getRun('live')!.status, 'interrupted');
+  a.close(); other.close();
+});
+
+test('store: migrates a Phase 1 database that lacks the new run columns', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'fdb-')), 'old.db');
+  const { DatabaseSync } = require_sqlite();
+  const old = new DatabaseSync(path);
+  old.exec(`CREATE TABLE runs(id TEXT PRIMARY KEY, task TEXT, repo TEXT, branch TEXT, worktree TEXT, status TEXT, ok INTEGER, started_at INTEGER, finished_at INTEGER);
+    INSERT INTO runs VALUES('o1','t','/r','b','/w','done',1,1,2);`);
+  old.close();
+  const s = new Store(path);
+  assert.equal(s.getRun('o1')!.task, 't');
+  assert.equal(s.getRun('o1')!.base, null);
+  s.close();
+});
+import { createRequire } from 'node:module';
+function require_sqlite() { return createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite'); }

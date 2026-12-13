@@ -14,3 +14,6 @@ export * from './calibration.ts';
 export * from './prompts.ts';
 export * from './agentspec.ts';
 export * from './safe.ts';
+export * from './projectconfig.ts';
+export * from './doctor.ts';
+export * from './registry.ts';

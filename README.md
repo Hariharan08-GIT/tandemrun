@@ -99,18 +99,20 @@ Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, th
 
 ```text
 $ foundry calibrate --full
-✔ claude  code-calc           100%  39s  19/19 hidden checks passed
-✔ codex   bugfix-dates        100%  42s  11/11 hidden checks passed (starter already passed 45%)
-◐ codex   review-subtle        70%  17s  verdict ✗, sort bug ✓, mutation ✓
+✔ claude  code-calc           100%  19s  19/19 hidden checks passed
+✔ codex   bugfix-paginate     100%  32s  8/8 hidden checks passed (starter already passed 38%)
+◐ codex   review-bug           60%  14s  verdict ✗, named the bug ✓
 ✘ codex   review-clean          0%  13s  rejected a correct change ✗
+◐ codex   review-subtle        70%  17s  verdict ✗, sort bug ✓, mutation ✓
+!  claude  review-subtle       err   0s  every claude slot is cooling down (back in 300s)
 …
 agent     code     bugfix   research review   avg time
-claude    100%     100%     100%     100%     13s
-codex     100%     100%     93%      43%      28s
-agy       100%     100%     93%      100%     34s
+claude    100%     100%     100%     100%     11s     (1 task errored: usage limit, not scored)
+codex     100%     100%     100%     43%      26s
+agy       100%     100%     100%     100%     33s
 ```
 
-*Output from a real run on the author's machine. Results vary by agent version, model and day, so Foundry averages the three most recent results per task and flags scores as out of date when you change a model.* The planner is told "measured here: …" for each agent and prefers the higher scorer; the fallback plan picks the best-measured agent per role.
+*Excerpt of a real run on the author's machine (lines trimmed). Note the errored task: a quota or login problem is recorded as an error, never as a 0% score. Results vary by agent version, model and day, so Foundry averages the three most recent results per task and flags scores as out of date when you change a model.* The planner is told "measured here: …" for each agent and prefers the higher scorer; the fallback plan picks the best-measured agent per role.
 
 ## Add your own agent
 

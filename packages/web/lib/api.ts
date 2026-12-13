@@ -1,0 +1,68 @@
+import type { AgentId, RunEvt, StepView } from './derive';
+
+export type { AgentId } from './derive';
+
+export class ApiError extends Error {
+  code: string; status: number;
+  constructor(message: string, code: string, status: number) { super(message); this.code = code; this.status = status; }
+}
+
+/** The daemon lives next to the UI on a fixed local port. */
+export function apiBase(): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.protocol}//${window.location.hostname}:4317`;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(apiBase() + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  } catch {
+    throw new ApiError("Can't reach Foundry. Start it with `foundry start` in a terminal.", 'offline', 0);
+  }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(j.error ?? res.statusText, j.code ?? 'error', res.status);
+  return j as T;
+}
+
+export interface Config {
+  ui: 'cli' | 'web'; head: AgentId; roles: { research: AgentId; build: AgentId; review: AgentId };
+  autonomy: 'unattended' | 'approve'; stageTimeoutMin: number; stallMin: number; maxParallel: number; maxRounds: number; maxSteps: number;
+}
+export interface SlotInfo { id: string; label: string; busy: boolean; uses: number; cooldownUntil: number; reason: string }
+export interface AgentInfo { agent: AgentId; installed: boolean; slots: SlotInfo[] }
+export interface AppState { config: Config; agents: AgentInfo[]; defaultRepo: string; activeRuns: string[] }
+export interface RepoInfo { path: string; exists: boolean; isRepo: boolean; hasCommit: boolean; dirty: boolean; branch: string | null; testCmd: string | null; setupCmd: string | null }
+export interface RunRow {
+  id: string; task: string; repo: string; branch: string; worktree: string; status: string; ok: number | null;
+  startedAt: number; finishedAt: number | null; base: string | null; testCmd: string | null; reason: string | null; controllable?: boolean;
+}
+export interface RunView {
+  run: RunRow; steps: Pick<StepView, 'id' | 'status' | 'summary'>[]; controllable: boolean; awaitingApproval: boolean;
+  plan: { steps: unknown[] } | null; verify: { ok: boolean; cmd: string; output: string } | null;
+}
+export interface DiffResult { files: { status: string; path: string }[]; diff: string; truncated: boolean; branch: string; base: string }
+
+export const api = {
+  state: () => call<AppState>('GET', '/api/state'),
+  repo: (path?: string) => call<RepoInfo>('GET', '/api/repo' + (path ? `?path=${encodeURIComponent(path)}` : '')),
+  initRepo: (path: string) => call<{ ok: true }>('POST', '/api/repo/init', { path }),
+  runs: () => call<RunRow[]>('GET', '/api/runs?limit=25'),
+  start: (b: { task: string; repo?: string; testCmd?: string }) => call<{ id: string }>('POST', '/api/runs', b),
+  run: (id: string) => call<RunView>('GET', `/api/runs/${id}`),
+  diff: (id: string) => call<DiffResult>('GET', `/api/runs/${id}/diff`),
+  cancel: (id: string) => call<{ ok: true }>('POST', `/api/runs/${id}/cancel`, {}),
+  approve: (id: string, approve: boolean) => call<{ ok: true }>('POST', `/api/runs/${id}/approve`, { approve }),
+  merge: (id: string) => call<{ ok: true; into: string }>('POST', `/api/runs/${id}/merge`, {}),
+  discard: (id: string) => call<{ ok: true }>('POST', `/api/runs/${id}/discard`, {}),
+  setConfig: (patch: Record<string, unknown>) => call<Config>('PUT', '/api/config', patch),
+  resetPool: (slot?: string) => call<{ agents: AgentInfo[] }>('POST', '/api/pool/reset', { slot }),
+};
+
+/** Live event stream for one run. Replays from the start, so reconnects and reloads just work. */
+export function openEvents(id: string, onEvent: (e: RunEvt) => void, onEnd: () => void): () => void {
+  const es = new EventSource(`${apiBase()}/api/runs/${id}/events`);
+  es.addEventListener('run', (m) => onEvent(JSON.parse((m as MessageEvent).data)));
+  es.addEventListener('end', () => { es.close(); onEnd(); });
+  return () => es.close();
+}

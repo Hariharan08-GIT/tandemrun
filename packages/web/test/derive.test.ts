@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { derive, parseDiff, statusLine, formatDuration, type RunEvt } from '../lib/derive.ts';
+
+const plan: RunEvt = { kind: 'plan', source: 'head', note: 'n', steps: [
+  { id: 's1', agent: 'codex', mode: 'read', goal: 'research it', needs: [] },
+  { id: 's2', agent: 'agy', mode: 'write', goal: 'build it', needs: ['s1'] },
+  { id: 's3', agent: 'claude', mode: 'read', goal: 'review it', needs: ['s2'] }] };
+
+test('derive: phases and the plain-English status line follow the events', () => {
+  const evs: RunEvt[] = [{ kind: 'run_started' }, { kind: 'planning', head: 'claude' }];
+  assert.equal(statusLine(derive(evs)), 'Claude is planning the work…');
+  evs.push(plan, { kind: 'step_started', id: 's1', agent: 'codex', slot: 'codex:1', mode: 'read' });
+  let st = derive(evs);
+  assert.equal(st.steps.length, 3);
+  assert.equal(statusLine(st), 'Codex is looking into it');
+  evs.push({ kind: 'step_finished', id: 's1', agent: 'codex', ok: true, status: 'done', summary: 'notes', durationMs: 1000 },
+    { kind: 'step_started', id: 's2', agent: 'agy', slot: 'agy:2', mode: 'write' });
+  st = derive(evs);
+  assert.equal(statusLine(st), 'AGY is writing code');
+  assert.equal(st.steps[1]!.slot, 'agy:2');
+  assert.equal(st.steps[0]!.status, 'done');
+});
+
+test('derive: parallel readers produce a combined status line; failover is counted', () => {
+  const st = derive([plan,
+    { kind: 'step_started', id: 's1', agent: 'codex', slot: 'codex:1', mode: 'read' },
+    { kind: 'step_failover', id: 's1', from: 'agy:1', reason: 'out of quota' },
+    { kind: 'step_started', id: 's3', agent: 'claude', slot: 'claude:1', mode: 'read' }]);
+  assert.equal(statusLine(st), 'Codex is looking into it · Claude is looking into it');
+  assert.equal(st.failovers, 1);
+});
+
+test('derive: finished ok / failed / cancelled; unstarted steps become skipped', () => {
+  const ok = derive([plan, { kind: 'run_finished', ok: true, reason: 'fine' }]);
+  assert.equal(ok.phase, 'finished'); assert.equal(ok.finished!.ok, true);
+  assert.deepEqual(ok.steps.map((s) => s.status), ['skipped', 'skipped', 'skipped']);
+  const stopped = derive([plan, { kind: 'cancelled', reason: 'stopped by user' }, { kind: 'run_finished', ok: false, reason: 'stopped by user' }]);
+  assert.equal(stopped.finished!.cancelled, true);
+  assert.equal(statusLine(stopped), 'Stopped.');
+  assert.equal(statusLine(derive([plan, { kind: 'run_finished', ok: false, reason: 'x' }])), 'Finished, but this needs your attention.');
+});
+
+test('derive: approval wait, tests and follow-up steps from a later round', () => {
+  let st = derive([plan, { kind: 'awaiting_approval' }]);
+  assert.equal(st.phase, 'awaiting_approval');
+  st = derive([plan, { kind: 'verify', ok: false, cmd: 'npm test', output: 'boom' }, { kind: 'deciding', round: 0 },
+    { kind: 'step_started', id: 'f1', agent: 'agy', slot: 'agy:1', mode: 'write' }]);
+  assert.equal(st.verify!.ok, false);
+  assert.equal(st.steps.find((s) => s.id === 'f1')!.round, 1);
+});
+
+test('parseDiff: files, counts and line kinds; skips headers', () => {
+  const d = `diff --git a/a.txt b/a.txt
+index 111..222 100644
+--- a/a.txt
++++ b/a.txt
+@@ -1,2 +1,2 @@
+ keep
+-old
++new
+diff --git a/b.js b/b.js
+new file mode 100644
+--- /dev/null
++++ b/b.js
+@@ -0,0 +1 @@
++hello
+\\ No newline at end of file
+`;
+  const f = parseDiff(d);
+  assert.deepEqual(f.map((x) => [x.path, x.added, x.removed]), [['a.txt', 1, 1], ['b.js', 1, 0]]);
+  assert.deepEqual(f[0]!.lines.map((l) => l.kind), ['hunk', 'ctx', 'del', 'add']);
+  assert.equal(parseDiff('').length, 0);
+});
+
+test('formatDuration', () => { assert.equal(formatDuration(4200), '4s'); assert.equal(formatDuration(125000), '2m 05s'); });

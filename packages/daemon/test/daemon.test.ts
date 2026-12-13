@@ -111,10 +111,12 @@ test('full flow: start run -> SSE stream -> diff -> merge into the user branch',
   assert.equal(refused.status, 409);
   assert.equal((await json(refused)).code, 'dirty');
   g('checkout', '--', 'README.md');
+  writeFileSync(join(repo, 'notes.txt'), 'my own untracked scratch file'); // must not block the merge
 
   const merged = await call('POST', `/api/runs/${id}/merge`, {});
   assert.equal(merged.status, 200);
   assert.equal(readFileSync(join(repo, 'feature.txt'), 'utf8'), 'hello');
+  assert.equal(readFileSync(join(repo, 'notes.txt'), 'utf8'), 'my own untracked scratch file', 'untracked files untouched');
   assert.equal(g('branch', '--list', 'foundry/*').trim(), '', 'branch cleaned up');
   assert.equal((await json(await call('GET', `/api/runs/${id}`))).run.status, 'merged');
   assert.equal((await call('GET', `/api/runs/${id}/diff`)).status, 410);
@@ -165,4 +167,15 @@ test('state: agents with slots and pool health; pool reset endpoint', async () =
   assert.deepEqual(s.agents.map((a: any) => a.agent).sort(), ['agy', 'claude', 'codex']);
   assert.equal(s.agents.find((a: any) => a.agent === 'agy').slots[0].id, 'agy:1');
   assert.equal((await call('POST', '/api/pool/reset', {})).status, 200);
+});
+
+test('merge: an untracked file that collides with the incoming change is refused safely', async () => {
+  const { repo } = makeRepo();
+  const { id } = await json(await call('POST', '/api/runs', { task: 't', repo }));
+  await waitRun(id, (x) => x.run.status === 'done');
+  writeFileSync(join(repo, 'feature.txt'), 'precious user content');
+  const r = await call('POST', `/api/runs/${id}/merge`, {});
+  assert.equal(r.status, 409);
+  assert.equal(readFileSync(join(repo, 'feature.txt'), 'utf8'), 'precious user content', 'user file survives');
+  assert.equal((await json(await call('GET', `/api/runs/${id}`))).run.status, 'done', 'run is still mergeable later');
 });

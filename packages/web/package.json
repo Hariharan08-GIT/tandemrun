@@ -1,0 +1,14 @@
+{
+  "name": "@foundry/web",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 4318 -H 127.0.0.1",
+    "build": "next build",
+    "start": "next start -p 4318 -H 127.0.0.1",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": { "next": "^16.5.1", "react": "^19.3.1", "react-dom": "^19.3.1" },
+  "devDependencies": { "@types/node": "^24.0.0", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "typescript": "^5.9.0" }
+}

@@ -14,7 +14,8 @@ export function repoStatus(dir: string): RepoStatus {
     const root = git(dir, 'rev-parse', '--show-toplevel');
     let hasCommit = true; let branch: string | null = null;
     try { git(root, 'rev-parse', '--verify', 'HEAD'); branch = git(root, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch { hasCommit = false; }
-    const dirty = git(root, 'status', '--porcelain').length > 0;
+    // Tracked changes only: stray untracked files cannot be clobbered by a merge (git itself refuses on a collision).
+    const dirty = git(root, 'status', '--porcelain', '--untracked-files=no').length > 0;
     return { exists: true, isRepo: true, hasCommit, dirty, branch, root };
   } catch { return { exists: true, isRepo: false, hasCommit: false, dirty: false, branch: null, root: null }; }
 }

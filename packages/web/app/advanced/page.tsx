@@ -112,7 +112,7 @@ export default function Advanced() {
                 <span className="mono">{s.id}</span>
                 <span className="muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.label}</span>
                 <span className={`pill ${s.cooldownUntil ? 'bad' : s.busy ? 'run' : 'good'}`}>{s.cooldownUntil ? (s.reason === 'login' ? 'needs login' : `cooling ${Math.ceil((s.cooldownUntil - Date.now()) / 60000)}m`) : s.busy ? 'working' : 'ready'}</span>
-                <span className="faint" style={{ fontSize: 12 }}>{s.cooldownUntil ? <button className="btn ghost" style={{ padding: '3px 10px' }} onClick={async () => { await api.resetPool(s.id); load(); }}>Retry now</button> : `${s.uses} runs`}</span>
+                <span className="faint" style={{ fontSize: 12 }}>{s.cooldownUntil ? <button className="btn ghost" style={{ padding: '3px 10px' }} onClick={async () => { await api.resetPool(s.id); load(); }}>Retry now</button> : `${s.uses} ${s.uses === 1 ? "run" : "runs"}`}</span>
               </div>
             ))}
           </div>

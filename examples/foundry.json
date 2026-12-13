@@ -1,0 +1,7 @@
+{
+  "test": "npm test",
+  "setup": "npm ci",
+  "rules": "Use TypeScript. Add or update a test for every behaviour change. Do not edit files under /vendor.",
+  "agentRules": { "agy": "Prefer small, focused commits." },
+  "maxRounds": 3
+}

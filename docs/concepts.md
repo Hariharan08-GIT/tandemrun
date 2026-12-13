@@ -1,0 +1,40 @@
+# How Foundry works
+
+## The cast
+
+- **Agents** are command-line coding assistants you already have. Built in: Claude Code, Codex and AGY. You can add more with a [JSON file](agents.md).
+- **Slots** are the accounts of one agent. AGY, for example, can be signed in with five Google accounts that share one "brain" and differ only in quota. Foundry treats them as *one agent with five slots*: it spreads parallel work across free slots, backs off exponentially from one that runs out of quota (5 min, 10, 20 … up to 2 h), takes a logged-out one out of rotation until you sign in again, and remembers all of this between runs.
+- **The head** is the agent (Claude by default, changeable) that plans the work and supervises it. It may also do steps itself.
+- **The kernel** is plain code, not an AI. It enforces the things that must not depend on an AI's judgement: timeouts, killing stuck agents, sandbox/permission modes, git isolation, running your tests, and the final verdict.
+
+## What happens in a run
+
+1. **Isolate.** Foundry creates a git *worktree* on a new branch `foundry/<id>`. Your checkout is never touched.
+2. **Set up.** If the project has a lockfile and no `node_modules`, the worktree gets one install (`npm ci`, `pnpm install`, …). Failure here is a warning, not fatal.
+3. **Plan.** The head receives your task, the project's top-level files, what each agent is good at (your descriptions plus [measured scores](configuration.md#calibration) if you calibrated), and your house rules. It replies with a JSON plan: steps, who does each, which earlier steps it needs. The kernel validates the plan strictly (known agents, no forward dependencies, step cap, at least one editing step, no read-only steps for edit-only agents). An invalid plan gets one repair attempt, then a built-in research → build → review plan is used.
+4. **Execute.** Read-only steps (research, review) run in parallel; steps that edit files run strictly one at a time, in plan order. Each editing step is committed on the branch, so you can step back through the history.
+5. **Verify.** The kernel runs your test command itself (the head never supplies commands to run).
+6. **Supervise.** A clean run (all steps done, tests pass, review says APPROVE) ends without another head call. Otherwise the head sees a digest and may add fix steps (up to `maxRounds`) or give up. **The kernel has the final word**: "done" is overridden if tests fail or nothing changed.
+7. **Hand over.** You review the diff and merge, or discard.
+
+## Things Foundry watches for
+
+- An agent that stays silent too long is stopped (`stallMin`); every step has a hard timeout (`stageTimeoutMin`).
+- An agent that says it edited files but did not is flagged **"reported success but changed no files"**, and the head is told.
+- Quota and login problems fail over to the next slot automatically.
+- If Foundry itself exits (or you press Ctrl-C), every agent process it started is killed.
+
+## Read-only vs. editing
+
+Every step is either `read` or `write`. For built-in agents Foundry passes the agent's own sandbox/permission flags for each mode (e.g. Codex `--sandbox read-only` vs `workspace-write`, AGY `--mode plan` vs `accept-edits` plus `--sandbox`, Claude's tool allow-list). **Foundry never passes a flag that disables an agent's permission checks.** For [custom agents](agents.md) the definition states how read-only is enforced — or says it cannot be, in which case the agent only receives editing steps.
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Settings | `~/.config/foundry/config.json` |
+| Custom agents | `~/.config/foundry/agents/*.json` |
+| Runs, events, calibration, account health | `~/.local/share/foundry/foundry.db` (SQLite) |
+| A run's work | branch `foundry/<id>`, checked out at `<project>/.foundry/worktrees/<id>` (git-ignored) |
+
+Override the first two with `FOUNDRY_HOME` and the data folder with `FOUNDRY_DATA`.

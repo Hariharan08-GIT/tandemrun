@@ -76,3 +76,11 @@ test('claude: read mode is tool-restricted, write uses acceptEdits', () => {
   assert.ok(!/Edit|Write|Bash/.test(r));
   assert.ok(claude.build(slot(['claude']), opts('write')).args.includes('acceptEdits'));
 });
+
+test('no built-in adapter ever passes a permission-bypass flag, in any mode, with any settings', () => {
+  const bypass = /dangerously|bypass|skip-permissions|full-auto|yolo|--no-sandbox|sandbox.*danger/i;
+  for (const ad of [claude, agy, codex]) for (const mode of ['read', 'write'] as const) {
+    const c = ad.build(slot(['x']), { prompt: 'p', cwd: '/w', mode, model: 'm', effort: 'high', timeoutMs: 1 });
+    assert.ok(!c.args.some((a) => bypass.test(a)), `${ad.id}/${mode}: ${c.args.join(' ')}`);
+  }
+});

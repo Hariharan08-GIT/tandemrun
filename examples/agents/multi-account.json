@@ -1,0 +1,13 @@
+{
+  "id": "acctbot",
+  "label": "AcctBot",
+  "detect": "acctbot",
+  "command": ["acctbot", "ask", "{prompt}"],
+  "read": null,
+  "write": ["--apply"],
+  "slots": [
+    { "label": "work account", "env": { "ACCTBOT_CONFIG_DIR": "/home/me/.acctbot-work" } },
+    { "label": "personal account", "env": { "ACCTBOT_CONFIG_DIR": "/home/me/.acctbot-personal" } }
+  ],
+  "strengths": "TEMPLATE: two logins of one agent. Foundry spreads work across them and fails over when one runs out of quota."
+}

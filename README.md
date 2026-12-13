@@ -1,118 +1,85 @@
 # Foundry
 
-One head agent coordinating many coding agents (Claude Code, AGY, Codex) from a single prompt.
-Interface is your choice and switchable any time: **terminal or browser** (`foundry ui cli|web`).
+**One prompt. A team of coding agents.** Foundry coordinates the coding agents you already have (Claude Code, Codex, AGY, or any command-line agent you describe) on a single task: a *head* agent plans the work, the others research, build and review, Foundry runs your tests, and you get a finished git branch to review and merge. Your files change only when you press **Merge**.
 
-## Status: Phase 3 complete (customization + calibration)
+```bash
+npm install && npm link          # Node 24+, git, and at least one signed-in agent CLI
+foundry doctor                   # checks your setup and tells you how to fix anything
+cd ~/my-project && foundry web   # opens http://localhost:4318 : type what you want built
+```
+
+## Why
+
+- **Different agents are good at different things**, and you can measure it: `foundry calibrate` tests each of your agents on small coding, bug-fixing, research and review tasks (hidden tests, no AI judge) and the planner uses the results.
+- **One agent, many accounts.** Several logins of the same agent (separate quotas) are treated as one agent with several *slots*: work is spread across them and fails over when one runs out.
+- **Safe by construction.** Each run is a separate git worktree and branch; agents run in their own sandboxes and Foundry never turns those off; timeouts, stall detection and the final verdict are plain code, not AI judgement. See the [security model](docs/security.md), including what it does *not* protect.
+- **Simple by default, customisable underneath.** One prompt box in the browser (or one command in the terminal); everything else is optional.
+
+## What you get
+
+| | |
+|---|---|
+| **Browser or terminal** | One engine, two interfaces, switch any time. Live run view with a lane per agent, plan approval, Stop, diff viewer, one-click merge/discard. |
+| **Head-supervised runs** | Plan → parallel research → one-at-a-time edits (a commit per step) → your tests → review → fix rounds if needed. |
+| **Custom agents** | Add any CLI agent with a small [JSON file](docs/agents.md) (no code), including multi-account setups. |
+| **Per-project settings** | A committed [`.foundry.json`](docs/configuration.md#per-project-settings-foundryjson) shares test command, setup and house rules with your team. |
+| **Presets and house rules** | Fast & light / Balanced / Thorough; your conventions added to every agent's instructions. |
+| **First-run help** | `foundry doctor`, an onboarding card with a live "test my agents" button, concrete fixes for every problem. |
+| **Background service** | `foundry service install` (systemd user unit on Linux, launchd agent on macOS). |
+
+## Documentation
+
+- [Getting started](docs/getting-started.md)
+- [How it works](docs/concepts.md)
+- [Configuration](docs/configuration.md): settings, presets, `.foundry.json`, calibration, background service
+- [Custom agents](docs/agents.md)
+- [Security model](docs/security.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
+## Commands
+
+```
+foundry                         start in your chosen interface (foundry ui cli|web)
+foundry web                     browser interface
+foundry run "<task>"            one run in the terminal
+foundry doctor | ping           check setup / test each agent
+foundry agents | agent …        list agents / manage custom agents
+foundry calibrate [--full]      measure your agents; `foundry scores` shows the table
+foundry preset|presets|config   customise
+foundry runs | show <id>        history and a run's timeline
+foundry init                    create a .foundry.json for this project
+foundry service …               run in the background
+```
+
+## Status
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Adapters, normalized events, worktrees, scripted pipeline, CLI | done |
-| 1 | Head agent loop, watcher, quota pool + cooldowns, SQLite state | done |
-| 2 | Local daemon + Next.js browser UI (Home / Run / Result / Advanced) | done |
-| 3 | Per-agent model/effort, house rules, editable strengths, presets, measured calibration | **done** |
-| 4 | Polish for other users: onboarding, docs, macOS, plugin format | next |
+| 0 | Adapters, worktrees, scripted pipeline, CLI | done |
+| 1 | Head agent loop, quota pool, SQLite state | done |
+| 2 | Browser UI (Next.js) | done |
+| 3 | Per-agent model/effort, house rules, presets, calibration | done |
+| 4 | Custom agents, per-project config, onboarding/doctor, background service, docs | **done** |
 
-## Try it
+Linux is where it is built and tested. **macOS is untested** (no Linux-only calls are used; the launchd service file is written to spec). Windows: use WSL2.
+
+## Known limits
+
+- A slot runs one job at a time, so two parallel steps for the same single-account agent queue.
+- Runs are not resumable: an interrupted run keeps its branch and commits but is not continued.
+- Settings are per machine (plus `.foundry.json` per project), not per user account.
+- Calibration is a sample, not a verdict; the quick set is a sanity check. UI-design quality is not scored.
+- The local interface has no login by design: it only listens on `127.0.0.1`. Don't expose it.
+
+## Development
 
 ```bash
 npm install
-npm run foundry -- agents                 # detect agents + AGY account slots
-npm run foundry -- run "add X"            # inside any git repo with >=1 commit; tests are auto-detected
-npm run foundry -- runs                   # history        |  foundry show <id>: steps + timeline
-npm run foundry -- pool                   # slot health    |  foundry pool reset [slot]
-npm run foundry -- config autonomy approve   # ask before each run's plan executes
-npm run foundry -- web                    # browser interface (first run builds it, ~30s); opens http://localhost:4318
-npm run foundry -- ui web|cli             # choose what plain `foundry` starts (switch any time)
-npm run foundry -- calibrate [--full]     # measure your agents (a few minutes, uses some quota); `scores` shows the table
-npm run foundry -- preset fast|balanced|thorough
-npm run foundry -- config model.claude opus   # also effort.<agent>, rules.global, rules.<agent>, strength.<agent>, calibration on|off
-npm test                                  # 92 tests, no real agents needed
+npm test            # ~125 tests; no real agents needed (fake agents + real subprocesses)
+npm run typecheck   # engine, daemon, CLI and the Next.js app
+npm run foundry -- <command>
 ```
 
-A run creates `foundry/<id>` as a git worktree with **one commit per write step**; your checkout is never
-touched. Review with `git diff <base> <branch>`, merge with `git merge <branch>`.
+Layout: `packages/core` (engine, adapters, pool, store, plan validation, calibration, doctor, project config), `packages/daemon` (dependency-free local HTTP API + event stream), `packages/cli`, `packages/web` (Next.js). The engine is TypeScript run directly by Node (type stripping); `node:sqlite` is used, so there are no native dependencies.
 
-## Two interfaces, one engine
-
-- **Terminal** (`foundry`, `foundry run "<task>"`): prompt, live progress, plan approval via y/N. Type `:web` at the prompt to jump to the browser.
-- **Browser** (`foundry web`): one prompt box. Live run screen with a lane per agent, a plain-English status line, Stop, plan approval,
-  then a result card with the diff and **Merge changes** / **Discard**. If the folder isn't a git project the UI offers to set it up.
-  *Advanced* has the interface switch, autonomy (just run / ask me first), head + roles, limits, and per-account health with Retry.
-- Both share one SQLite database, so a run started in the terminal shows up live in the browser (and vice versa); stop/approve only
-  work from the process that owns the run.
-- Layout: `packages/daemon` (dependency-free HTTP API + SSE, 127.0.0.1:4317) and `packages/web` (Next.js, 127.0.0.1:4318).
-  `foundry web` builds the UI on first run and rebuilds it when its sources change.
-
-**Browser safety.** The daemon binds to localhost only and rejects unexpected `Host` headers (DNS rebinding), unknown `Origin`s
-(CSRF) and non-JSON mutations. Tests are auto-detected and run by the kernel; the head never supplies commands. Merging refuses if
-tracked files have uncommitted changes, and git itself refuses if an untracked file would be overwritten.
-
-## Customizing (all optional: the defaults work)
-
-Everything is in the browser (*Advanced*) or `foundry config`; each change applies to the next run.
-
-- **Model and effort per agent.** Claude `--model/--effort`, AGY `--model/--effort` (its model list is fetched live from `agy models`),
-  Codex `--model` and `-c model_reasoning_effort`. Empty = the CLI's own default. Values are validated (letters/digits/`._:/-`, never a leading dash)
-  and re-checked in the adapters, so a setting can never become a command-line flag.
-- **House rules.** Text added to every step for every agent (e.g. "use TypeScript, add a test for each fix"), plus optional rules only for the
-  head's planning and rules only for one agent. Agent-specific rules go only to that agent.
-- **Strengths.** The text the head is told about each agent (used when nothing has been measured).
-- **Presets.** *Fast & light* (low effort, 1 fix round), *Balanced* (CLI defaults), *Thorough* (high effort, 3 rounds, longer timeouts).
-  A preset sets effort and limits and keeps your model choices; touching a field shows "custom".
-
-## Calibration: what your agents are actually good at
-
-`foundry calibrate` (or *Advanced → Calibration*) gives each agent small tasks in throw-away folders, through the same sandboxed adapters as real runs:
-
-| Skill | Quick (1 each) | Full adds |
-|---|---|---|
-| Coding (spec → code, hidden tests) | Roman numerals | expression evaluator with precedence traps |
-| Bug fixing | pagination (3 bugs) | date maths (leap years, month clamping, UTC) |
-| Research (known answers) | outdated docs vs. real config | override chain computed to a number; call-path tracing |
-| Review (verdict + named bug) | off-by-one | subtle sort bug the tests miss; approving a correct change |
-
-Scores come from **hidden tests and known answers, never an LLM judge**, and are normalised against the untouched starter. Every task ships a
-reference solution that the test-suite proves scores 100% (and the starter 0%), so the benchmarks themselves are tested.
-Results are stored with the model/effort they were measured under; change a model and the scores are flagged *out of date*.
-The head's planning prompt includes a "measured here: code 95%, …" line per agent and is told to prefer the higher scorer; the fallback plan
-picks the best measured agent per role. Switch it off with `foundry config calibration off`.
-UI design quality is deliberately **not** scored — it needs human judgement, so the "Claude does UI" hint stays a configurable text.
-
-## How a run works
-
-1. **Head plans.** The head agent (default Claude, `foundry config head <agent>`) gets the task, the agents' strengths and
-   the file list, and returns a JSON plan. The kernel validates it strictly (known agents, earlier-only dependencies,
-   step cap, must contain a write step); one repair retry, then a built-in fallback plan.
-2. **Scheduler runs the steps.** Read-only steps run in parallel (`parallel`, default 3); write steps always run alone,
-   in plan order. A failed step skips its dependents.
-3. **Kernel verifies.** After writes it runs your `--test` command itself (the head never supplies commands to run).
-4. **Head supervises.** A clean run (all done, tests pass, review APPROVE) finishes with no extra head call. Otherwise the
-   head sees a digest and may add fix steps (at most `rounds`, default 2) or give up. The kernel has the final word:
-   "done" is overridden if tests fail or nothing changed.
-5. **Monitoring.** Heartbeats every 20s, stall watcher (`stall`, default 5 min of silence kills the agent), hard timeout per
-   step, and all agent process groups die if Foundry exits or is Ctrl-C'd.
-
-## Design
-
-- **AGY = one agent, N slots.** Accounts differ only in login + quota. The pool hands out the least-recently-used free slot
-  (so parallel work spreads across accounts), applies exponential cooldowns on quota errors (5m → 2h), takes a slot out on
-  login errors until `foundry pool reset`, and persists this in SQLite across runs.
-- **Safety by construction.** Adapters force explicit sandbox/permission modes; no bypass flags are ever passed. `read`
-  steps cannot edit. Every run is in its own worktree.
-- **State.** `~/.local/share/foundry/foundry.db` (runs, steps, an append-only event log that the Phase 2 UI will stream, slot health).
-- Packages: `packages/core` (engine, pool, store, plan, adapters, runner, worktree, config) and `packages/cli`.
-
-## Known limitations
-
-- A slot runs one job at a time, so two parallel steps assigned to the same single-slot agent (e.g. Claude) queue.
-- The head tends to plan small tasks sequentially; parallelism appears when the task has independent research/review parts.
-- Runs are not resumable: an interrupted run is marked `interrupted` and keeps its branch/commits.
-- Calibration is a sample, not a verdict: the quick set is a sanity check (most agents ace it); use *Full* for tasks that separate agents. Scores are per model/effort setting.
-- Settings are global (per machine), not per project yet.
-- Strengths shown to the head are static defaults (Phase 3: measured calibration).
-- Fixed local ports (4317 API, 4318 UI); a second `foundry web` reuses the running instance instead of starting another.
-- Closing `foundry web` stops runs it owns (they're marked `interrupted`; branches are kept). Run it in tmux for long jobs.
-- Dependencies: if the project has a lockfile and no `node_modules`, the worktree gets one `npm ci`/`pnpm install` before planning.
-  Other ecosystems (venv, etc.) are not set up automatically yet.
-- Linux only so far; type-stripping needs Node >= 24. `node:sqlite` is used (no native deps).
+License: MIT.

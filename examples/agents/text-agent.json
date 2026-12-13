@@ -1,0 +1,13 @@
+{
+  "id": "mycoder",
+  "label": "MyCoder",
+  "detect": "mycoder",
+  "command": ["mycoder", "--yes", "--message", "{prompt}"],
+  "promptVia": "arg",
+  "read": ["--read-only"],
+  "write": ["--allow-edits"],
+  "model": ["--model", "{model}"],
+  "efforts": [],
+  "output": { "format": "text" },
+  "strengths": "TEMPLATE: replace the command and flags with your CLI's real ones, and describe what it is good at."
+}

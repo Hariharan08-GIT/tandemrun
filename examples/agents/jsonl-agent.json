@@ -1,0 +1,18 @@
+{
+  "id": "streamer",
+  "label": "Streamer",
+  "detect": "streamer",
+  "command": ["streamer", "run", "--json", "{mode_args}", "{model_args}", "{effort_args}"],
+  "promptVia": "stdin",
+  "read": ["--sandbox", "read-only"],
+  "write": ["--sandbox", "workspace-write"],
+  "model": ["--model", "{model}"],
+  "effort": ["--reasoning", "{effort}"],
+  "efforts": ["low", "medium", "high"],
+  "output": {
+    "format": "jsonl",
+    "text": { "when": { "type": "message" }, "path": "text" },
+    "done": { "when": { "type": "finished" }, "okPath": "status", "okEquals": "success", "textPath": "result" }
+  },
+  "strengths": "TEMPLATE: an agent that streams JSON lines. Edit the paths to match its real output."
+}

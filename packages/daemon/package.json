@@ -1,0 +1,1 @@
+{ "name": "@foundry/daemon", "version": "0.0.1", "type": "module", "exports": { ".": "./src/index.ts" }, "dependencies": { "@foundry/core": "*" } }

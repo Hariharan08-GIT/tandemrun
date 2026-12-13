@@ -14,7 +14,7 @@ export interface SlotState {
 
 export interface RunRow {
   id: string; task: string; repo: string; branch: string; worktree: string;
-  status: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+  status: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted' | 'merged' | 'discarded';
   ok: number | null; startedAt: number; finishedAt: number | null;
   base: string | null; testCmd: string | null; reason: string | null; pid: number | null;
 }
@@ -80,6 +80,9 @@ export class Store {
   }
   finishRun(id: string, status: RunRow['status'], ok: boolean, reason = '') {
     this.db.prepare(`UPDATE runs SET status=?, ok=?, finished_at=?, reason=? WHERE id=?`).run(status, ok ? 1 : 0, Date.now(), reason, id);
+  }
+  setRunStatus(id: string, status: RunRow['status']) {
+    this.db.prepare(`UPDATE runs SET status=? WHERE id=?`).run(status, id);
   }
   listRuns(limit = 20): RunRow[] {
     return this.db.prepare(`SELECT id,task,repo,branch,worktree,status,ok,started_at AS startedAt,finished_at AS finishedAt,base,test_cmd AS testCmd,reason,pid

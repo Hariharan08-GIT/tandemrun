@@ -71,3 +71,40 @@ export function setConfig(patch: Partial<FoundryConfig>): FoundryConfig {
   saveConfig(next);
   return next;
 }
+
+const AGENT_IDS: AgentId[] = ['claude', 'agy', 'codex'];
+
+/** Validate an untrusted config patch (from the browser). Only known keys, sane ranges. */
+export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok: true; value: Partial<FoundryConfig> } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, error: 'body must be an object' };
+  const r = raw as Record<string, unknown>;
+  const out: Partial<FoundryConfig> = {};
+  const num = (k: string, min: number, max: number) => {
+    const v = r[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error(`${k} must be a number between ${min} and ${max}`);
+    return Math.floor(v);
+  };
+  try {
+    for (const k of Object.keys(r)) {
+      switch (k) {
+        case 'ui': if (r.ui !== 'cli' && r.ui !== 'web') throw new Error('ui must be "cli" or "web"'); out.ui = r.ui; break;
+        case 'head': if (!AGENT_IDS.includes(r.head as AgentId)) throw new Error('unknown head agent'); out.head = r.head as AgentId; break;
+        case 'autonomy': if (r.autonomy !== 'unattended' && r.autonomy !== 'approve') throw new Error('autonomy must be "unattended" or "approve"'); out.autonomy = r.autonomy; break;
+        case 'roles': {
+          const ro = r.roles as Record<string, unknown>;
+          const next = { ...current.roles };
+          for (const role of ['research', 'build', 'review'] as const)
+            if (ro && role in ro) { if (!AGENT_IDS.includes(ro[role] as AgentId)) throw new Error(`unknown agent for role ${role}`); next[role] = ro[role] as AgentId; }
+          out.roles = next; break;
+        }
+        case 'stageTimeoutMin': out.stageTimeoutMin = num(k, 1, 240); break;
+        case 'stallMin': out.stallMin = num(k, 1, 120); break;
+        case 'maxParallel': out.maxParallel = num(k, 1, 8); break;
+        case 'maxRounds': out.maxRounds = num(k, 0, 5); break;
+        case 'maxSteps': out.maxSteps = num(k, 2, 30); break;
+        default: throw new Error(`unknown setting "${k}"`);
+      }
+    }
+  } catch (e) { return { ok: false, error: (e as Error).message }; }
+  return { ok: true, value: out };
+}

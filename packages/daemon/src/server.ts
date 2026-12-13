@@ -1,0 +1,251 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { resolve } from 'node:path';
+import {
+  detectAll, detectSetupCmd, detectTestCmd, initRepo, loadConfig, removeWorktree, repoStatus, runTask, setConfig,
+  SlotPool, Store, validateConfigPatch,
+  type AgentId, type EngineDeps, type Plan, type RunEvent, type Slot,
+} from '@foundry/core';
+
+export interface DaemonOptions {
+  port?: number;
+  host?: string;
+  /** Origins of the browser UI that may call this API (CSRF / DNS-rebinding defence). */
+  uiOrigins?: string[];
+  /** Folder new runs use when the request names none. */
+  defaultRepo?: string;
+  store?: Store;
+  /** Test seam: replace real agents. */
+  engine?: Pick<EngineDeps, 'adapters' | 'slots' | 'heartbeatMs'>;
+}
+
+interface Active { ac: AbortController; id: string; resolveApproval?: (v: boolean) => void }
+class HttpError extends Error { status: number; code: string; constructor(status: number, code: string, msg: string) { super(msg); this.status = status; this.code = code; } }
+
+const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16_000_000 }).trim();
+const TERMINAL = new Set(['done', 'failed', 'cancelled', 'interrupted', 'merged', 'discarded']);
+
+export async function startDaemon(o: DaemonOptions = {}) {
+  const store = o.store ?? new Store();
+  const host = o.host ?? '127.0.0.1';
+  const defaultRepo = resolve(o.defaultRepo ?? process.cwd());
+  const slots = o.engine?.slots ?? Object.fromEntries((await detectAll()).map((d) => [d.agent, d.slots])) as Partial<Record<AgentId, Slot[]>>;
+  const pool = new SlotPool(slots, store);
+  const active = new Map<string, Active>();
+  let port = o.port ?? 4317;
+  const allowedOrigins = () => o.uiOrigins ?? [`http://localhost:4318`, `http://127.0.0.1:4318`];
+
+  // ---------- helpers
+  const send = (res: ServerResponse, status: number, body: unknown) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  const readJson = (req: IncomingMessage): Promise<any> => new Promise((ok, fail) => {
+    let b = ''; req.on('data', (d) => { b += d; if (b.length > 1_000_000) { fail(new HttpError(413, 'too_large', 'body too large')); req.destroy(); } });
+    req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch { fail(new HttpError(400, 'bad_json', 'invalid JSON')); } });
+    req.on('error', fail);
+  });
+  const mustRun = (idArg: string) => {
+    const run = store.getRun(idArg);
+    if (!run) throw new HttpError(404, 'not_found', 'run not found');
+    return run;
+  };
+  const owned = (id: string) => active.get(id);
+
+  const agentsView = () => {
+    const status = pool.status();
+    return (Object.keys(slots) as AgentId[]).map((agent) => ({
+      agent,
+      installed: (slots[agent]?.length ?? 0) > 0,
+      slots: status.filter((s) => s.agent === agent).map((s) => ({
+        id: s.slot.id, label: s.slot.label, busy: s.busy, uses: s.state.uses,
+        cooldownUntil: s.state.cooldownUntil > Date.now() ? s.state.cooldownUntil : 0, reason: s.state.cooldownUntil > Date.now() ? s.state.reason : '',
+      })),
+    }));
+  };
+
+  const runView = (id: string) => {
+    const run = mustRun(id);
+    const steps = store.listSteps(run.id);
+    const events = store.listEvents(run.id);
+    const mine = owned(run.id);
+    const lastKind = events.at(-1)?.kind;
+    return {
+      run, steps,
+      controllable: !!mine,
+      awaitingApproval: !!mine?.resolveApproval && lastKind === 'awaiting_approval',
+      plan: events.find((e) => e.kind === 'plan')?.data ?? null,
+      verify: [...events].reverse().find((e) => e.kind === 'verify')?.data ?? null,
+    };
+  };
+
+  // ---------- run lifecycle
+  const startRun = (task: string, repoDir: string, testCmd: string | undefined, withSetup: boolean) =>
+    new Promise<string>((ok, fail) => {
+      const cfg = loadConfig();
+      const ac = new AbortController();
+      const holder: Active = { ac, id: '' };
+      const onEvent = (e: RunEvent) => {
+        if (e.kind === 'run_started') { holder.id = e.runId; active.set(e.runId, holder); ok(e.runId); }
+      };
+      runTask(cfg, { task, repoDir, testCmd, setupCmd: withSetup ? detectSetupCmd(repoDir) ?? undefined : undefined }, {
+        slots, store, pool, adapters: o.engine?.adapters, heartbeatMs: o.engine?.heartbeatMs, signal: ac.signal, onEvent,
+        approve: (_plan: Plan) => new Promise<boolean>((res) => { holder.resolveApproval = res; }),
+      }).catch((e) => { if (!holder.id) fail(e); }).finally(() => { if (holder.id) active.delete(holder.id); });
+    });
+
+  // ---------- router
+  const route = async (req: IncomingMessage, res: ServerResponse, url: URL) => {
+    const m = req.method ?? 'GET';
+    const p = url.pathname;
+    let g: RegExpMatchArray | null;
+
+    if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true });
+    if (m === 'GET' && p === '/api/state') return send(res, 200, { config: loadConfig(), agents: agentsView(), defaultRepo, activeRuns: [...active.keys()] });
+
+    if (m === 'PUT' && p === '/api/config') {
+      const v = validateConfigPatch(await readJson(req), loadConfig());
+      if (!v.ok) throw new HttpError(422, 'invalid_config', v.error);
+      return send(res, 200, setConfig(v.value));
+    }
+
+    if (m === 'GET' && p === '/api/repo') {
+      const dir = resolve(url.searchParams.get('path') || defaultRepo);
+      const st = repoStatus(dir);
+      return send(res, 200, { path: dir, ...st, testCmd: st.isRepo ? detectTestCmd(st.root!) : null, setupCmd: st.isRepo ? detectSetupCmd(st.root!) : null });
+    }
+    if (m === 'POST' && p === '/api/repo/init') {
+      const dir = resolve(String((await readJson(req)).path ?? ''));
+      if (!existsSync(dir)) throw new HttpError(404, 'missing', 'folder does not exist');
+      initRepo(dir);
+      return send(res, 200, { ok: true });
+    }
+
+    if (m === 'GET' && p === '/api/runs') return send(res, 200, store.listRuns(Math.min(100, Number(url.searchParams.get('limit')) || 30)).map((r) => ({ ...r, controllable: active.has(r.id) })));
+    if (m === 'POST' && p === '/api/runs') {
+      const b = await readJson(req);
+      const task = typeof b.task === 'string' ? b.task.trim() : '';
+      if (!task) throw new HttpError(422, 'empty_task', 'Tell me what you want built.');
+      if (task.length > 8000) throw new HttpError(422, 'task_too_long', 'task is too long');
+      const dir = resolve(typeof b.repo === 'string' && b.repo ? b.repo : defaultRepo);
+      const st = repoStatus(dir);
+      if (!st.exists) throw new HttpError(422, 'missing', `Folder not found: ${dir}`);
+      if (!st.isRepo) throw new HttpError(422, 'not_git', 'This folder is not a git repository yet.');
+      if (!st.hasCommit) throw new HttpError(422, 'no_commit', 'This repository has no commits yet.');
+      const testCmd = typeof b.testCmd === 'string' ? (b.testCmd.trim() || undefined) : detectTestCmd(st.root!) ?? undefined;
+      const id = await startRun(task, st.root!, testCmd, b.setup !== false);
+      return send(res, 201, { id });
+    }
+
+    if ((g = p.match(/^\/api\/runs\/([\w-]+)$/)) && m === 'GET') return send(res, 200, runView(g[1]!));
+
+    if ((g = p.match(/^\/api\/runs\/([\w-]+)\/events$/)) && m === 'GET') {
+      const run = mustRun(g[1]!);
+      let after = Number(url.searchParams.get('after') ?? req.headers['last-event-id'] ?? 0) || 0;
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+      res.write('retry: 1500\n\n');
+      let closed = false; let idle = 0;
+      req.on('close', () => { closed = true; });
+      const tick = () => {
+        if (closed) return;
+        const evs = store.listEvents(run.id, after);
+        for (const e of evs) { after = e.seq; res.write(`id: ${e.seq}\nevent: run\ndata: ${JSON.stringify({ seq: e.seq, t: e.t, ...e.data })}\n\n`); }
+        const status = store.getRun(run.id)?.status;
+        if (!evs.length && status && TERMINAL.has(status)) { res.write('event: end\ndata: {}\n\n'); res.end(); return; }
+        if (!evs.length && ++idle % 35 === 0) res.write(': keepalive\n\n');
+        setTimeout(tick, 400);
+      };
+      return tick();
+    }
+
+    if ((g = p.match(/^\/api\/runs\/([\w-]+)\/diff$/)) && m === 'GET') {
+      const run = mustRun(g[1]!);
+      if (!run.base || !['done', 'failed', 'cancelled', 'interrupted', 'running'].includes(run.status)) throw new HttpError(410, 'gone', 'This run has been merged or discarded.');
+      try {
+        const files = git(run.repo, 'diff', '--name-status', run.base, run.branch).split('\n').filter(Boolean).map((l) => { const [status, ...rest] = l.split('\t'); return { status: status!, path: rest.join('\t') }; });
+        let diff = git(run.repo, 'diff', '--no-color', run.base, run.branch);
+        const truncated = diff.length > 400_000;
+        if (truncated) diff = diff.slice(0, 400_000);
+        return send(res, 200, { files, diff, truncated, branch: run.branch, base: run.base });
+      } catch { throw new HttpError(410, 'gone', 'The branch for this run no longer exists.'); }
+    }
+
+    if ((g = p.match(/^\/api\/runs\/([\w-]+)\/(cancel|approve|merge|discard)$/)) && m === 'POST') {
+      const run = mustRun(g[1]!); const action = g[2]!;
+      const body = await readJson(req);
+      const mine = owned(run.id);
+      if (action === 'cancel') {
+        if (!mine) throw new HttpError(409, 'not_controllable', run.status === 'running' ? 'This run belongs to another process (e.g. your terminal). Stop it there.' : 'This run is not running.');
+        mine.ac.abort(); mine.resolveApproval?.(false);
+        return send(res, 200, { ok: true });
+      }
+      if (action === 'approve') {
+        if (!mine?.resolveApproval) throw new HttpError(409, 'nothing_to_approve', 'This run is not waiting for approval.');
+        const fn = mine.resolveApproval; mine.resolveApproval = undefined; fn(body.approve === true);
+        return send(res, 200, { ok: true });
+      }
+      if (!['done', 'failed', 'cancelled', 'interrupted'].includes(run.status)) throw new HttpError(409, 'not_finished', 'The run is still in progress.');
+      if (action === 'merge') {
+        const st = repoStatus(run.repo);
+        if (st.dirty) throw new HttpError(409, 'dirty', 'Your project has uncommitted changes. Commit or stash them, then merge.');
+        if (!st.branch || st.branch === 'HEAD') throw new HttpError(409, 'detached', 'Your project is not on a branch.');
+        try { git(run.repo, '-c', 'user.name=Foundry', '-c', 'user.email=foundry@localhost', 'merge', '--no-ff', '-m', `Merge Foundry run ${run.id}: ${run.task.slice(0, 60)}`, run.branch); }
+        catch (e: any) {
+          try { git(run.repo, 'merge', '--abort'); } catch { /* nothing to abort */ }
+          throw new HttpError(409, 'conflict', 'The changes conflict with your current code, so nothing was merged. The branch is kept: ' + run.branch);
+        }
+        try { removeWorktree({ path: run.worktree, branch: run.branch, repo: run.repo, base: run.base ?? '' }, false); git(run.repo, 'branch', '-d', run.branch); } catch { /* cleanup is best effort */ }
+        store.setRunStatus(run.id, 'merged');
+        return send(res, 200, { ok: true, into: st.branch });
+      }
+      // discard
+      try { removeWorktree({ path: run.worktree, branch: run.branch, repo: run.repo, base: run.base ?? '' }, true); } catch { try { git(run.repo, 'branch', '-D', run.branch); } catch { /* already gone */ } }
+      store.setRunStatus(run.id, 'discarded');
+      return send(res, 200, { ok: true });
+    }
+
+    if (m === 'POST' && p === '/api/pool/reset') {
+      const b = await readJson(req);
+      pool.reset(typeof b.slot === 'string' ? b.slot : undefined);
+      return send(res, 200, { agents: agentsView() });
+    }
+    throw new HttpError(404, 'not_found', 'no such endpoint');
+  };
+
+  // ---------- server with browser-origin protections
+  const server: Server = createServer(async (req, res) => {
+    try {
+      const hostHdr = (req.headers.host ?? '').toLowerCase();
+      if (hostHdr !== `127.0.0.1:${port}` && hostHdr !== `localhost:${port}`) throw new HttpError(403, 'bad_host', 'unexpected Host header');
+      const origin = req.headers.origin;
+      if (origin) {
+        if (!allowedOrigins().includes(origin)) throw new HttpError(403, 'bad_origin', 'origin not allowed');
+        res.setHeader('access-control-allow-origin', origin);
+        res.setHeader('vary', 'origin');
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, { 'access-control-allow-methods': 'GET,POST,PUT,OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '600' });
+        return res.end();
+      }
+      if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json'))
+        throw new HttpError(415, 'bad_content_type', 'send application/json'); // blocks "simple" cross-site form posts
+      await route(req, res, new URL(req.url ?? '/', `http://${hostHdr}`));
+    } catch (e) {
+      const he = e instanceof HttpError ? e : new HttpError(500, 'internal', (e as Error).message);
+      if (!res.headersSent) send(res, he.status, { error: he.message, code: he.code }); else res.end();
+    }
+  });
+
+  await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(o.port ?? 4317, host, () => ok()); });
+  port = (server.address() as { port: number }).port;
+
+  return {
+    port, store, pool, active,
+    close: async () => {
+      for (const a of active.values()) a.ac.abort();
+      server.closeAllConnections?.();
+      await new Promise<void>((ok) => server.close(() => ok()));
+    },
+  };
+}

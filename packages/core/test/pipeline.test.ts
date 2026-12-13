@@ -78,3 +78,21 @@ test('pipeline: failing kernel test marks run not ok', async () => {
   assert.equal(report.ok, false);
   assert.equal(report.stages.find((s) => s.name === 'verify')!.ok, false);
 });
+
+test('runner: stall watcher kills a silent agent long before the hard timeout', async () => {
+  const silent: Adapter = { id: 'agy', detect: async () => [], parse: () => [],
+    build: () => ({ cmd: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'], stdin: null }) };
+  const r = await runAgent(silent, slot('agy'), { prompt: '', cwd: tmpdir(), mode: 'read', timeoutMs: 20_000, stallMs: 300 });
+  assert.equal(r.stalled, true);
+  assert.equal(r.timedOut, false);
+  assert.ok(r.durationMs < 3000);
+  assert.ok(r.events.some((e) => e.type === 'error' && /stalled/.test(e.message)));
+});
+
+test('runner: output keeps the stall timer alive', async () => {
+  const chatty: Adapter = { id: 'agy', detect: async () => [], parse: (l) => (l === 'end' ? [{ type: 'done', ok: true }] : []),
+    build: () => ({ cmd: process.execPath, args: ['-e', 'let n=0;const i=setInterval(()=>{console.log("tick");if(++n==6){console.log("end");clearInterval(i)}},100)'], stdin: null }) };
+  const r = await runAgent(chatty, slot('agy'), { prompt: '', cwd: tmpdir(), mode: 'read', timeoutMs: 20_000, stallMs: 400 });
+  assert.equal(r.ok, true);
+  assert.equal(r.stalled, false);
+});

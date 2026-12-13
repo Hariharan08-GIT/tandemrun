@@ -19,6 +19,10 @@ export interface RunOpts {
   model?: string;
   /** Hard wall-clock limit enforced by the kernel, in ms. */
   timeoutMs: number;
+  /** Kill the agent if it produces no output at all for this long. 0/undefined = off. */
+  stallMs?: number;
+  /** Called on any raw output (used for heartbeats / monitoring). */
+  onActivity?: () => void;
 }
 
 export interface Command {
@@ -52,6 +56,7 @@ export interface RunResult {
   events: AgentEvent[];
   durationMs: number;
   timedOut: boolean;
+  stalled: boolean;
   exitCode: number | null;
   stderrTail: string;
   usage: { inputTokens: number; outputTokens: number; costUsd?: number };

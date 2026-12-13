@@ -47,6 +47,13 @@ export function commitAll(wt: Worktree, message: string): boolean {
   return true;
 }
 
-export function removeWorktree(wt: Worktree): void {
+export function removeWorktree(wt: Worktree, deleteBranch = false): void {
   git(wt.repo, 'worktree', 'remove', '--force', wt.path);
+  if (deleteBranch) git(wt.repo, 'branch', '-D', wt.branch);
+}
+
+export function listFiles(wt: Worktree, limit = 60): string {
+  const out = git(wt.path, 'ls-files');
+  const files = out ? out.split('\n') : [];
+  return files.slice(0, limit).join('\n') + (files.length > limit ? `\n…(+${files.length - limit} more)` : '');
 }

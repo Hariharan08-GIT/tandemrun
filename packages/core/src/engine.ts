@@ -1,0 +1,327 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { adapters as realAdapters } from './adapters/index.ts';
+import { dataDir, type FoundryConfig } from './config.ts';
+import {
+  decisionPrompt, extractJson, fallbackPlan, planPrompt, repairPrompt, validateDecision, validatePlan,
+  type Decision, type Digest, type Plan, type PlanStep,
+} from './plan.ts';
+import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
+import { runAgent } from './runner.ts';
+import { Store } from './store.ts';
+import type { AccessMode, Adapter, AgentId, RunResult, Slot } from './types.ts';
+import {
+  changedFiles, commitAll, createWorktree, diffAgainstBase, listFiles, removeWorktree, type Worktree,
+} from './worktree.ts';
+
+const execFileP = promisify(execFile);
+
+export type RunEvent =
+  | { kind: 'run_started'; runId: string; branch: string; task: string }
+  | { kind: 'planning'; head: AgentId }
+  | { kind: 'plan'; source: 'head' | 'fallback'; note?: string; steps: PlanStep[] }
+  | { kind: 'awaiting_approval' }
+  | { kind: 'cancelled' }
+  | { kind: 'step_waiting'; id: string; agent: AgentId; reason: string }
+  | { kind: 'step_started'; id: string; agent: AgentId; slot: string; mode: AccessMode }
+  | { kind: 'step_failover'; id: string; from: string; reason: string }
+  | { kind: 'step_heartbeat'; id: string; agent: AgentId; elapsedSec: number; idleSec: number }
+  | { kind: 'step_finished'; id: string; agent: AgentId; ok: boolean; status: StepStatus; summary: string; durationMs: number }
+  | { kind: 'verify'; ok: boolean; cmd: string; output: string }
+  | { kind: 'deciding'; round: number }
+  | { kind: 'decision'; round: number; action: Decision['action']; reason: string; by: 'head' | 'kernel' }
+  | { kind: 'run_finished'; ok: boolean; reason: string };
+
+export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+
+export interface StepResult {
+  id: string; agent: AgentId; mode: AccessMode; goal: string; round: number;
+  status: StepStatus; slot?: string; summary: string; text: string; durationMs: number; attempts: string[];
+}
+
+export interface RunReport {
+  id: string; task: string; branch: string; worktree: string; base: string;
+  ok: boolean; reason: string; planSource: 'head' | 'fallback'; rounds: number;
+  steps: StepResult[]; changedFiles: string[]; cancelled?: boolean;
+}
+
+export interface EngineDeps {
+  adapters?: Record<AgentId, Adapter>;
+  slots: Partial<Record<AgentId, Slot[]>>;
+  store: Store;
+  pool?: SlotPool;
+  onEvent?: (e: RunEvent) => void;
+  /** Called when cfg.autonomy === 'approve'. Return false to cancel before anything runs. */
+  approve?: (plan: Plan) => Promise<boolean>;
+  /** How long a step may wait for a busy/cooling slot before failing. */
+  poolWaitMs?: number;
+  heartbeatMs?: number;
+}
+
+export interface RunOptions { task: string; repoDir: string; testCmd?: string }
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '\n…[truncated]' : s);
+const newId = () => new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
+const verdictOf = (t: string): 'approve' | 'changes' | null =>
+  /^\s*APPROVE\b/i.test(t) ? 'approve' : /^\s*REQUEST_CHANGES\b/i.test(t) ? 'changes' : null;
+
+export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: EngineDeps): Promise<RunReport> {
+  const { store } = deps;
+  const adaptersMap = deps.adapters ?? realAdapters;
+  const pool = deps.pool ?? new SlotPool(deps.slots, store);
+  const available = (Object.keys(deps.slots) as AgentId[]).filter((a) => (deps.slots[a]?.length ?? 0) > 0);
+  if (!available.length) throw new Error('no agents available');
+  const head: AgentId = available.includes(cfg.head) ? cfg.head : available[0]!;
+
+  const id = newId();
+  const wt: Worktree = createWorktree(opts.repoDir, id);
+  store.createRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path });
+  const emit = (e: RunEvent) => { store.addEvent(id, e.kind, e); deps.onEvent?.(e); };
+  emit({ kind: 'run_started', runId: id, branch: wt.branch, task: opts.task });
+
+  const steps = new Map<string, StepResult & { def: PlanStep }>();
+  const order: string[] = [];
+  let currentDiff = '';
+  let files: string[] = [];
+  let lastVerify: { ok: boolean; out: string } | null = null;
+  let planSource: 'head' | 'fallback' = 'head';
+  let rounds = 0;
+
+  const finish = (ok: boolean, reason: string, cancelled = false): RunReport => {
+    store.finishRun(id, cancelled ? 'cancelled' : ok ? 'done' : 'failed', ok);
+    emit({ kind: 'run_finished', ok, reason });
+    return {
+      id, task: opts.task, branch: wt.branch, worktree: wt.path, base: wt.base, ok, reason, planSource, rounds, cancelled,
+      steps: order.map((i) => { const { def: _d, ...r } = steps.get(i)!; return r; }), changedFiles: files,
+    };
+  };
+
+  /** Run one prompt on an agent, failing over across its slots. Used by steps AND head calls. */
+  const execute = async (
+    stepId: string, agent: AgentId, prompt: string, mode: AccessMode, onSlot?: (s: Slot) => void,
+  ): Promise<{ result: RunResult | null; slot?: Slot; attempts: string[]; error?: string }> => {
+    const attempts: string[] = [];
+    const maxTries = (deps.slots[agent]?.length ?? 0) + 1;
+    for (let i = 0; i < maxTries; i++) {
+      let lease;
+      try {
+        const t = setTimeout(() => emit({ kind: 'step_waiting', id: stepId, agent, reason: 'all slots busy or cooling down' }), 50);
+        try { lease = await pool.acquire(agent, deps.poolWaitMs ?? 120_000); } finally { clearTimeout(t); }
+      } catch (e) {
+        return { result: null, attempts, error: e instanceof PoolExhausted ? e.message : String((e as Error).message) };
+      }
+      attempts.push(lease.slot.id);
+      onSlot?.(lease.slot);
+      let lastActivity = Date.now();
+      const began = Date.now();
+      const hb = setInterval(() => emit({ kind: 'step_heartbeat', id: stepId, agent,
+        elapsedSec: Math.round((Date.now() - began) / 1000), idleSec: Math.round((Date.now() - lastActivity) / 1000) }), deps.heartbeatMs ?? 20_000);
+      hb.unref?.();
+      let result: RunResult;
+      try {
+        result = await runAgent(adaptersMap[agent], lease.slot, {
+          prompt, cwd: wt.path, mode, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
+          onActivity: () => { lastActivity = Date.now(); },
+        });
+      } finally { clearInterval(hb); }
+      const login = result.events.some((e) => e.type === 'error' && /needs login/.test(e.message));
+      const outcome: Outcome = result.ok ? 'ok' : result.rateLimited ? 'quota' : login ? 'login' : 'error';
+      pool.release(lease, outcome);
+      if (outcome === 'quota' || outcome === 'login') {
+        emit({ kind: 'step_failover', id: stepId, from: lease.slot.id, reason: outcome === 'quota' ? 'out of quota' : 'needs login' });
+        continue;
+      }
+      return { result, slot: lease.slot, attempts };
+    }
+    return { result: null, attempts, error: `every ${agent} slot failed (quota/login)` };
+  };
+
+  /** Ask the head for JSON, validate, and retry once with the rejection reason. */
+  const askHead = async <T>(label: string, prompt: string, validate: (raw: unknown) => { ok: true; value: T } | { ok: false; error: string }): Promise<T | null> => {
+    let p = prompt;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { result, error } = await execute(label, head, p, 'read');
+      let why = error ?? (result && !result.ok ? `head call failed: ${result.events.find((e) => e.type === 'error') ? (result.events.find((e) => e.type === 'error') as any).message : 'unknown'}` : '');
+      if (!why && result) {
+        try {
+          const v = validate(extractJson(result.text));
+          if (v.ok) return v.value;
+          why = v.error;
+        } catch (e) { why = (e as Error).message; }
+      }
+      if (error || (result && !result.ok)) return null; // transport failure: do not burn a repair retry
+      p = repairPrompt(prompt, why);
+    }
+    return null;
+  };
+
+  const refreshChanges = () => { files = changedFiles(wt); currentDiff = clip(diffAgainstBase(wt), 12000); };
+
+  const runStep = async (s: StepResult & { def: PlanStep }): Promise<void> => {
+    const def = s.def;
+    const needed = def.needs.map((n) => steps.get(n)!);
+    const sawWrite = needed.some((n) => n.mode === 'write');
+    const ctx = needed.map((n) => `--- output of ${n.id} (${n.agent}) ---\n${clip(n.text || n.summary, 3000)}`).join('\n\n');
+    const prompt = [
+      `You are step "${def.id}" in a team of coding agents working on a git repository (your current directory).`,
+      def.mode === 'read'
+        ? 'Do NOT modify any files. Inspect, research or review only.'
+        : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.',
+      `OVERALL TASK: ${opts.task}`,
+      `YOUR GOAL: ${def.goal}`,
+      ctx && `CONTEXT FROM EARLIER STEPS:\n${ctx}`,
+      def.mode === 'read' && sawWrite
+        ? `CHANGES SO FAR (git diff):\n${currentDiff || '(none)'}\nTEST RESULT (run by the system): ${lastVerify ? (lastVerify.ok ? 'passed' : 'FAILED\n' + clip(lastVerify.out, 1500)) : 'not run'}\n` +
+          'Your reply MUST start with APPROVE or REQUEST_CHANGES on the first line, then short reasons.'
+        : '',
+    ].filter(Boolean).join('\n\n');
+
+    s.status = 'running';
+    const began = Date.now();
+    const r = await execute(def.id, def.agent, prompt, def.mode, (slot) => {
+      s.slot = slot.id;
+      store.upsertStep({ runId: id, id: def.id, round: s.round, agent: def.agent, slot: slot.id, mode: def.mode, goal: def.goal, status: 'running', startedAt: Date.now() });
+      emit({ kind: 'step_started', id: def.id, agent: def.agent, slot: slot.id, mode: def.mode });
+    });
+    s.attempts = r.attempts;
+    s.durationMs = Date.now() - began;
+    if (r.result?.ok) { s.status = 'done'; s.text = r.result.text; s.summary = clip(r.result.text, 600); }
+    else {
+      const err = r.error ?? (r.result?.events.find((e) => e.type === 'error') as { message: string } | undefined)?.message ?? r.result?.stderrTail.trim().split('\n').pop() ?? 'failed';
+      s.status = 'failed'; s.summary = `failed: ${err}`; s.text = r.result?.text ?? '';
+    }
+    if (def.mode === 'write') {
+      commitAll(wt, `foundry ${def.id} (${def.agent}${s.status === 'done' ? '' : ', failed — partial'}): ${def.goal.slice(0, 60)}`);
+      refreshChanges();
+    }
+    store.upsertStep({ runId: id, id: def.id, round: s.round, agent: def.agent, slot: s.slot ?? null, mode: def.mode, goal: def.goal, status: s.status, summary: s.summary, endedAt: Date.now() });
+    emit({ kind: 'step_finished', id: def.id, agent: def.agent, ok: s.status === 'done', status: s.status, summary: s.summary, durationMs: s.durationMs });
+  };
+
+  const addSteps = (defs: PlanStep[], round: number) => {
+    for (const def of defs) {
+      steps.set(def.id, { def, id: def.id, agent: def.agent, mode: def.mode, goal: def.goal, round, status: 'pending', summary: '', text: '', durationMs: 0, attempts: [] });
+      order.push(def.id);
+      store.upsertStep({ runId: id, id: def.id, round, agent: def.agent, slot: null, mode: def.mode, goal: def.goal, status: 'pending' });
+    }
+  };
+
+  /** DAG scheduler: readers in parallel, writers strictly alone, plan order respected. */
+  const executeRound = async (round: number) => {
+    const running = new Map<string, Promise<void>>();
+    const mine = () => order.map((i) => steps.get(i)!).filter((s) => s.round === round);
+    for (;;) {
+      for (const s of mine()) {
+        if (s.status !== 'pending') continue;
+        const bad = s.def.needs.map((n) => steps.get(n)!).find((n) => n.status === 'failed' || n.status === 'skipped');
+        if (bad) {
+          s.status = 'skipped'; s.summary = `skipped: dependency ${bad.id} ${bad.status}`;
+          store.upsertStep({ runId: id, id: s.id, round, agent: s.agent, slot: null, mode: s.mode, goal: s.goal, status: 'skipped', summary: s.summary, endedAt: Date.now() });
+          emit({ kind: 'step_finished', id: s.id, agent: s.agent, ok: false, status: 'skipped', summary: s.summary, durationMs: 0 });
+        }
+      }
+      const pending = mine().filter((s) => s.status === 'pending');
+      if (!pending.length && !running.size) return;
+      const writerRunning = [...running.keys()].some((k) => steps.get(k)!.mode === 'write');
+      for (const s of pending) {
+        if (!s.def.needs.every((n) => steps.get(n)!.status === 'done')) continue; // not ready yet
+        if (s.mode === 'write') { if (!running.size) start(s); break; }  // writer waits for quiet; nothing leapfrogs it
+        if (writerRunning || running.size >= cfg.maxParallel) break;
+        start(s);
+      }
+      if (!running.size) {
+        // Nothing runnable and nothing running: remaining steps are blocked on unfinished deps (cannot happen with validated plans).
+        for (const s of mine()) if (s.status === 'pending') { s.status = 'skipped'; s.summary = 'skipped: unresolved dependencies'; }
+        return;
+      }
+      await Promise.race(running.values());
+    }
+    function start(s: StepResult & { def: PlanStep }) {
+      const p = runStep(s).catch((e) => { s.status = 'failed'; s.summary = `failed: ${(e as Error).message}`; }).finally(() => running.delete(s.id));
+      running.set(s.id, p);
+    }
+  };
+
+  const runVerify = async (): Promise<{ ok: boolean; out: string } | null> => {
+    if (!opts.testCmd) return null;
+    let r: { ok: boolean; out: string };
+    try {
+      const { stdout, stderr } = await execFileP('sh', ['-c', opts.testCmd], { cwd: wt.path, timeout: cfg.stageTimeoutMin * 60_000, maxBuffer: 4_000_000 });
+      r = { ok: true, out: clip(stdout + stderr, 3000) };
+    } catch (e: any) { r = { ok: false, out: clip(String(e.stdout ?? '') + String(e.stderr ?? e.message), 3000) }; }
+    emit({ kind: 'verify', ok: r.ok, cmd: opts.testCmd, output: r.out });
+    return r;
+  };
+
+  try {
+    // ---- 1. plan
+    emit({ kind: 'planning', head });
+    const rules = { available, maxSteps: cfg.maxSteps };
+    let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt)), (raw) => validatePlan(raw, rules));
+    if (!plan) { plan = fallbackPlan(opts.task, cfg, available); planSource = 'fallback'; }
+    emit({ kind: 'plan', source: planSource, note: plan.note, steps: plan.steps });
+
+    if (cfg.autonomy === 'approve') {
+      emit({ kind: 'awaiting_approval' });
+      const yes = deps.approve ? await deps.approve(plan) : false;
+      if (!yes) {
+        emit({ kind: 'cancelled' });
+        removeWorktree(wt, true);
+        return finish(false, 'cancelled before running (approval declined)', true);
+      }
+    }
+
+    // ---- 2. execute, verify, supervise
+    addSteps(plan.steps, 0);
+    for (let round = 0; ; round++) {
+      rounds = round;
+      await executeRound(round);
+      refreshChanges();
+      if ([...steps.values()].some((s) => s.mode === 'write' && s.status === 'done')) lastVerify = await runVerify();
+
+      const all = order.map((i) => steps.get(i)!);
+      const anyBad = all.some((s) => s.status === 'failed' || s.status === 'skipped');
+      const verdicts = all.map((s) => (s.status === 'done' ? verdictOf(s.text) : null)).filter(Boolean);
+      const lastVerdict = verdicts.at(-1) ?? null;
+      const wrote = all.some((s) => s.mode === 'write' && s.status === 'done');
+      const testsOk = lastVerify ? lastVerify.ok : true;
+      const clean = !anyBad && testsOk && wrote && files.length > 0 && lastVerdict === 'approve';
+
+      let decision: Decision; let by: 'head' | 'kernel' = 'kernel';
+      if (clean) decision = { action: 'done', reason: 'all steps succeeded, tests passed, review approved' };
+      else {
+        emit({ kind: 'deciding', round });
+        by = 'head';
+        const digest: Digest = {
+          task: opts.task, round, changedFiles: files,
+          verify: lastVerify ? (lastVerify.ok ? 'passed' : 'FAILED:\n' + clip(lastVerify.out, 800)) : 'not configured',
+          remainingSteps: cfg.maxSteps - order.length,
+          steps: all.map((s) => ({ id: s.id, agent: s.agent, mode: s.mode, status: s.status, goal: s.goal, summary: s.summary })),
+        };
+        const dr = { available, maxSteps: cfg.maxSteps, existingIds: order };
+        decision = (await askHead<Decision>(`decide-${round}`, decisionPrompt(digest, cfg, available), (raw) => validateDecision(raw, dr)))
+          ?? { action: 'give_up', reason: 'head could not produce a valid decision' };
+      }
+      emit({ kind: 'decision', round, action: decision.action, reason: decision.reason, by });
+
+      if (decision.action === 'add_steps') {
+        if (round >= cfg.maxRounds) return finish(false, `still failing after ${cfg.maxRounds} rounds of fixes`);
+        addSteps(decision.steps, round + 1);
+        continue;
+      }
+      // The kernel has the final word: the head cannot declare success over failing tests or no changes.
+      if (decision.action === 'done') {
+        if (!testsOk) return finish(false, 'head said done but the tests are failing');
+        if (!wrote || files.length === 0) return finish(false, 'head said done but nothing was changed');
+        return finish(true, decision.reason);
+      }
+      return finish(false, decision.reason);
+    }
+  } catch (e) {
+    store.finishRun(id, 'failed', false);
+    emit({ kind: 'run_finished', ok: false, reason: `engine error: ${(e as Error).message}` });
+    throw e;
+  }
+}
+
+export { dataDir };

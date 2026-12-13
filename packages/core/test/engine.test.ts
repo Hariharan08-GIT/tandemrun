@@ -1,0 +1,187 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { DEFAULTS, SlotPool, Store, runTask, type AgentId, type FoundryConfig, type RunEvent } from '../src/index.ts';
+import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from './helpers.ts';
+
+const cfg = (o: Partial<FoundryConfig> = {}): FoundryConfig => ({ ...DEFAULTS, stallMin: 1, ...o });
+const isPlan = (c: Ctx) => /Plan the work/.test(c.prompt);
+const isDecide = (c: Ctx) => /Decide what happens next/.test(c.prompt);
+
+interface Rig { events: RunEvent[]; store: Store; pool: SlotPool; deps: any; headCalls: string[] }
+function rig(handlers: { claude: (c: Ctx) => Behavior; agy?: (c: Ctx) => Behavior; codex?: (c: Ctx) => Behavior },
+  slots: Partial<Record<AgentId, string[]>> = { claude: ['claude:1'], agy: ['agy:1'], codex: ['codex:1'] }): Rig {
+  const events: RunEvent[] = []; const headCalls: string[] = [];
+  const store = new Store(':memory:');
+  const sl = Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, v!.map(slot)])) as any;
+  const pool = new SlotPool(sl, store);
+  const wrap = (f: (c: Ctx) => Behavior) => (c: Ctx) => { if (isPlan(c)) headCalls.push('plan'); if (isDecide(c)) headCalls.push('decide'); return f(c); };
+  const deps = {
+    store, pool, slots: sl, onEvent: (e: RunEvent) => events.push(e), heartbeatMs: 60_000,
+    adapters: {
+      claude: fake('claude', wrap(handlers.claude)),
+      agy: fake('agy', handlers.agy ?? (() => ({ reply: 'built' }))),
+      codex: fake('codex', handlers.codex ?? (() => ({ reply: 'research' }))),
+    },
+  };
+  return { events, store, pool, deps, headCalls };
+}
+const stepEvents = (r: Rig, id: string) => ({
+  start: r.events.findIndex((e) => e.kind === 'step_started' && e.id === id),
+  end: r.events.findIndex((e) => e.kind === 'step_finished' && e.id === id),
+});
+
+test('engine: head plan -> parallel readers -> writer -> review; clean run skips the head decision call', async () => {
+  const { repo, g } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c)
+      ? { reply: PLAN([step('s1', 'codex', 'read'), step('s2', 'claude', 'read'), step('s3', 'agy', 'write', ['s1', 's2']), step('s4', 'claude', 'read', ['s3'])]) }
+      : c.prompt.includes('YOUR GOAL: do s4') ? { reply: 'APPROVE looks right' } : { reply: 'notes' },
+    codex: () => ({ reply: 'research', delay: 400 }),
+    agy: () => ({ reply: 'built', writes: ['feature.txt', 'x'] }),
+  });
+  const report = await runTask(cfg(), { task: 'add feature', repoDir: repo, testCmd: 'test -f feature.txt' }, r.deps);
+
+  assert.equal(report.ok, true, report.reason);
+  assert.equal(report.planSource, 'head');
+  assert.deepEqual(report.steps.map((s) => s.status), ['done', 'done', 'done', 'done']);
+  // s1 (codex, slow) and s2 (claude) overlap: s2 started before s1 finished
+  assert.ok(stepEvents(r, 's2').start < stepEvents(r, 's1').end, 'readers ran in parallel');
+  // writer waited for both readers
+  assert.ok(stepEvents(r, 's3').start > stepEvents(r, 's1').end && stepEvents(r, 's3').start > stepEvents(r, 's2').end);
+  assert.deepEqual(r.headCalls, ['plan'], 'no decide call on a clean run');
+  assert.equal(r.events.find((e) => e.kind === 'decision' && (e as any).by === 'kernel') !== undefined, true);
+  // isolation + per-step commit
+  assert.equal(existsSync(join(repo, 'feature.txt')), false);
+  assert.match(g('log', '--format=%s', `${report.branch}`, '-1'), /foundry s3 \(agy\)/);
+  assert.equal(r.store.getRun(report.id)!.status, 'done');
+  assert.equal(r.store.listSteps(report.id).length, 4);
+  assert.ok(r.store.listEvents(report.id).length >= 10);
+});
+
+test('engine: writers never overlap each other', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c)
+      ? { reply: PLAN([step('w1', 'agy', 'write'), step('w2', 'agy', 'write'), step('s3', 'claude', 'read', ['w1', 'w2'])]) }
+      : { reply: 'APPROVE' },
+    agy: (c) => ({ delay: 300, writes: [c.prompt.includes('do w1') ? 'a.txt' : 'b.txt', '1'] }),
+  }, { claude: ['claude:1'], agy: ['agy:1', 'agy:2'] });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.ok(stepEvents(r, 'w2').start > stepEvents(r, 'w1').end, 'w2 waited for w1 even with a free slot');
+  assert.deepEqual(report.changedFiles.sort(), ['a.txt', 'b.txt']);
+});
+
+test('engine: invalid head plan twice -> fallback plan, run still completes', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: 'I refuse to output JSON' } : { reply: 'APPROVE fine' },
+    agy: () => ({ writes: ['f.txt', '1'] }),
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.equal(report.planSource, 'fallback');
+  assert.equal(report.ok, true, report.reason);
+  assert.equal(r.headCalls.filter((h) => h === 'plan').length, 2, 'one repair retry');
+});
+
+test('engine: failing tests -> head adds a fix step -> round 2 passes', async () => {
+  const { repo } = makeRepo();
+  let decided = 0;
+  const r = rig({
+    claude: (c) => {
+      if (isPlan(c)) return { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) };
+      if (isDecide(c)) { decided++; return { reply: JSON.stringify({ action: 'add_steps', reason: 'tests fail', steps: [step('f1', 'agy', 'write', ['s1']), step('f2', 'claude', 'read', ['f1'])] }) }; }
+      return { reply: 'APPROVE' };
+    },
+    agy: (c) => ({ writes: c.prompt.includes('do f1') ? ['ok.txt', '1'] : ['other.txt', '1'] }),
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo, testCmd: 'test -f ok.txt' }, r.deps);
+  assert.equal(report.ok, true, report.reason);
+  assert.equal(report.rounds, 1);
+  assert.equal(decided, 1);
+  assert.deepEqual(r.events.filter((e) => e.kind === 'verify').map((e: any) => e.ok), [false, true]);
+});
+
+test('engine: the kernel overrides a head that says "done" while tests fail', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write')]) } : { reply: JSON.stringify({ action: 'done', reason: 'looks good to me' }) },
+    agy: () => ({ writes: ['f.txt', '1'] }),
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo, testCmd: 'exit 1' }, r.deps);
+  assert.equal(report.ok, false);
+  assert.match(report.reason, /tests are failing/);
+});
+
+test('engine: gives up after maxRounds of fixes', async () => {
+  const { repo } = makeRepo();
+  let n = 0;
+  const r = rig({
+    claude: (c) => {
+      if (isPlan(c)) return { reply: PLAN([step('s1', 'agy', 'write')]) };
+      if (isDecide(c)) return { reply: JSON.stringify({ action: 'add_steps', reason: 'retry', steps: [step(`r${++n}`, 'agy', 'write', ['s1'])] }) };
+      return { reply: 'APPROVE' };
+    },
+    agy: () => ({ writes: ['f.txt', '1'] }),
+  });
+  const report = await runTask(cfg({ maxRounds: 1 }), { task: 't', repoDir: repo, testCmd: 'exit 1' }, r.deps);
+  assert.equal(report.ok, false);
+  assert.match(report.reason, /after 1 rounds/);
+});
+
+test('engine: quota on one AGY account fails over to the next and cools the first', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' },
+    agy: (c) => c.slot.id === 'agy:1' ? { quota: true } : { writes: ['f.txt', '1'] },
+  }, { claude: ['claude:1'], agy: ['agy:1', 'agy:2'] });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.equal(report.ok, true, report.reason);
+  assert.deepEqual(report.steps[0]!.attempts, ['agy:1', 'agy:2']);
+  assert.ok(r.events.some((e) => e.kind === 'step_failover'));
+  assert.ok(r.pool.status().find((s) => s.slot.id === 'agy:1')!.state.cooldownUntil > Date.now());
+});
+
+test('engine: a failed dependency skips dependents; head gives up -> run not ok', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'codex', 'read'), step('s2', 'agy', 'write', ['s1'])]) }
+      : { reply: JSON.stringify({ action: 'give_up', reason: 'research is unavailable' }) },
+    codex: () => ({ fail: true }),
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.deepEqual(report.steps.map((s) => s.status), ['failed', 'skipped']);
+  assert.equal(report.ok, false);
+  assert.equal(report.reason, 'research is unavailable');
+});
+
+test('engine: approve mode asks first; declining runs nothing and cleans up', async () => {
+  const { repo, g } = makeRepo();
+  const r = rig({ claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write')]) } : { reply: 'APPROVE' } });
+  let asked: any = null;
+  const report = await runTask(cfg({ autonomy: 'approve' }), { task: 't', repoDir: repo }, { ...r.deps, approve: async (p: any) => { asked = p; return false; } });
+  assert.equal(report.cancelled, true);
+  assert.equal(asked.steps.length, 1);
+  assert.equal(report.steps.length, 0);
+  assert.equal(g('branch', '--list', 'foundry/*').trim(), '', 'branch removed');
+  assert.equal(r.store.getRun(report.id)!.status, 'cancelled');
+});
+
+test('engine: approve mode runs when accepted', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' },
+    agy: () => ({ writes: ['f.txt', '1'] }),
+  });
+  const report = await runTask(cfg({ autonomy: 'approve' }), { task: 't', repoDir: repo }, { ...r.deps, approve: async () => true });
+  assert.equal(report.ok, true, report.reason);
+});
+
+test('engine: head not installed -> another agent becomes the head', async () => {
+  const { repo } = makeRepo();
+  const r = rig({ claude: () => ({}), agy: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'codex', 'read', ['s1'])]) } : { writes: ['f.txt', '1'] },
+    codex: () => ({ reply: 'APPROVE' }) }, { agy: ['agy:1'], codex: ['codex:1'] });
+  const report = await runTask(cfg({ head: 'claude' }), { task: 't', repoDir: repo }, r.deps);
+  assert.equal(report.ok, true, report.reason);
+});

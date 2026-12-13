@@ -8,3 +8,4 @@ export * from './store.ts';
 export * from './pool.ts';
 export * from './plan.ts';
 export * from './project.ts';
+export * from './benchmarks.ts';

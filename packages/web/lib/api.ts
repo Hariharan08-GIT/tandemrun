@@ -28,9 +28,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export interface Config {
   ui: 'cli' | 'web'; head: AgentId; roles: { research: AgentId; build: AgentId; review: AgentId };
   autonomy: 'unattended' | 'approve'; stageTimeoutMin: number; stallMin: number; maxParallel: number; maxRounds: number; maxSteps: number;
-  strengths: Record<AgentId, string>;
-  agents: Record<AgentId, { model: string; effort: string }>;
-  instructions: { global: string; head: string; byAgent: Record<AgentId, string> };
+  strengths: Record<string, string>;
+  agents: Record<string, { model: string; effort: string }>;
+  instructions: { global: string; head: string; byAgent: Record<string, string> };
   useCalibration: boolean;
 }
 export interface SkillScore { score: number; n: number; avgMs: number; samples: number }
@@ -43,12 +43,18 @@ export interface CalibrationView {
   details: Partial<Record<AgentId, { taskId: string; skill: string; status: string; score: number; durationMs: number; detail: string }[]>>;
   job: { running: boolean; progress: CalProgress | null; error: string } | null;
 }
-export interface ModelsView { claude: { id: string; label: string }[]; agy: { id: string; label: string }[]; codex: { id: string; label: string }[]; efforts: Record<AgentId, string[]> }
+export interface ModelsView { [agent: string]: any; efforts: Record<string, string[]> }
 export interface PresetView { name: string; label: string; description: string; active: boolean }
 export interface SlotInfo { id: string; label: string; busy: boolean; uses: number; cooldownUntil: number; reason: string }
-export interface AgentInfo { agent: AgentId; installed: boolean; slots: SlotInfo[] }
-export interface AppState { config: Config; preset: string | null; agents: AgentInfo[]; defaultRepo: string; activeRuns: string[] }
-export interface RepoInfo { path: string; exists: boolean; isRepo: boolean; hasCommit: boolean; dirty: boolean; branch: string | null; testCmd: string | null; setupCmd: string | null }
+export interface AgentInfo { agent: AgentId; label: string; custom: boolean; canRead: boolean; efforts: string[]; installed: boolean; slots: SlotInfo[] }
+export interface AppState { config: Config; preset: string | null; agents: AgentInfo[]; agentErrors: { file: string; error: string }[]; agentsDir?: string; defaultRepo: string; activeRuns: string[] }
+export interface DoctorCheck { id: string; status: 'ok' | 'warn' | 'fail' | 'info'; title: string; detail: string; fix?: string }
+export interface DoctorView { checks: DoctorCheck[]; ready: boolean }
+export interface PingResult { agent: string; slot: string; label: string; ok: boolean; ms: number; detail: string }
+export interface RepoInfo {
+  path: string; exists: boolean; isRepo: boolean; hasCommit: boolean; dirty: boolean; branch: string | null; testCmd: string | null; setupCmd: string | null;
+  testSource?: 'you' | 'project' | 'detected' | 'none'; project?: { file: string; warnings: string[]; rules: boolean } | null;
+}
 export interface RunRow {
   id: string; task: string; repo: string; branch: string; worktree: string; status: string; ok: number | null;
   startedAt: number; finishedAt: number | null; base: string | null; testCmd: string | null; reason: string | null; controllable?: boolean;
@@ -73,6 +79,9 @@ export const api = {
   discard: (id: string) => call<{ ok: true }>('POST', `/api/runs/${id}/discard`, {}),
   setConfig: (patch: Record<string, unknown>) => call<Config>('PUT', '/api/config', patch),
   models: () => call<ModelsView>('GET', '/api/models'),
+  doctor: () => call<DoctorView>('GET', '/api/doctor'),
+  ping: (agent?: string, all = false) => call<{ results: PingResult[] }>('POST', '/api/doctor/ping', { agent, all }),
+  reloadAgents: () => call<{ agents: AgentInfo[]; agentErrors: { file: string; error: string }[] }>('POST', '/api/agents/reload', {}),
   presets: () => call<PresetView[]>('GET', '/api/presets'),
   applyPreset: (name: string) => call<Config>('POST', '/api/presets/apply', { name }),
   calibration: () => call<CalibrationView>('GET', '/api/calibration'),

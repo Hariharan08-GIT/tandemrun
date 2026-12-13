@@ -1,8 +1,13 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AGENT_LABEL, type AgentId } from '../lib/derive';
+import { agentColor, agentLabel, type AgentId } from '../lib/derive';
+import { useAgentMeta } from './AgentMeta';
 
-export function AgentTag({ agent }: { agent: AgentId }) { return <span className={`agent ${agent}`}>{AGENT_LABEL[agent] ?? agent}</span>; }
+export function AgentTag({ agent }: { agent: AgentId }) {
+  const { labels, agents } = useAgentMeta();
+  const custom = agents.find((a) => a.agent === agent)?.custom;
+  return <span className="agent" style={{ ['--c' as string]: agentColor(agent) }}>{agentLabel(agent, labels)}{custom && <span className="tag" style={{ marginLeft: 4 }}>custom</span>}</span>;
+}
 
 export function StatusPill({ status, ok }: { status: string; ok?: number | null }) {
   const map: Record<string, [string, string]> = {

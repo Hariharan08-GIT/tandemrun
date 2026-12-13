@@ -1,14 +1,13 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api, type AgentInfo, type CalibrationView, type Config, type ModelsView, type PresetView } from '../lib/api';
-import { AGENT_LABEL, formatDuration, type AgentId } from '../lib/derive';
+import { agentColor, agentLabel, formatDuration, type AgentId } from '../lib/derive';
 import { AgentTag } from './bits';
+import { useAgentMeta } from './AgentMeta';
 
 export type Save = (patch: Record<string, unknown>, msg?: string) => Promise<void>;
-const AGENTS: AgentId[] = ['claude', 'codex', 'agy'];
 const SKILL_LABEL: Record<string, string> = { code: 'Coding', bugfix: 'Bug fixing', research: 'Research', review: 'Review' };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const COLOR: Record<AgentId, string> = { claude: 'var(--claude)', codex: 'var(--codex)', agy: 'var(--agy)' };
 
 /** A text field that saves when you leave it (not on every keystroke). */
 export function AutoText({ value, onSave, rows, max, placeholder, label, hint }: { value: string; onSave: (v: string) => void; rows?: number; max: number; placeholder?: string; label: string; hint?: string }) {
@@ -40,32 +39,34 @@ export function Presets({ presets, onApply }: { presets: PresetView[]; onApply: 
 }
 
 export function AgentCard({ agent, info, config, models, cal, save }: { agent: AgentId; info?: AgentInfo; config: Config; models: ModelsView | null; cal: CalibrationView | null; save: Save }) {
-  const s = config.agents[agent];
-  const efforts = models?.efforts[agent] ?? [];
-  const list = models?.[agent] ?? [];
+  const { labels } = useAgentMeta();
+  const name = agentLabel(agent, labels);
+  const s = config.agents[agent] ?? { model: '', effort: '' };
+  const efforts = info?.efforts ?? models?.efforts[agent] ?? [];
+  const list: { id: string; label: string }[] = models?.[agent] ?? [];
   const sc = cal?.scores[agent];
   const [model, setModel] = useState(s.model);
   useEffect(() => setModel(s.model), [s.model]);
   const installed = info?.installed !== false;
   return (
     <div className={`agentcard ${installed ? '' : 'off'}`}>
-      <div className="spread"><AgentTag agent={agent} /><span className="row">{agent === config.head && <span className="pill">head</span>}{!installed && <span className="pill bad">not installed</span>}</span></div>
+      <div className="spread"><AgentTag agent={agent} /><span className="row">{agent === config.head && <span className="pill">head</span>}{info && !info.canRead && <span className="pill warn" title="Cannot be run read-only, so it only gets steps that change files">edit-only</span>}{!installed && <span className="pill bad">not installed</span>}</span></div>
 
       <div className="row2">
         <div className="field"><label>Model</label>
           <input className="t" list={`models-${agent}`} value={model} placeholder="default" onChange={(e) => setModel(e.target.value)}
-            onBlur={() => model !== s.model && save({ agents: { [agent]: { model } } }, `${AGENT_LABEL[agent]} model saved`)} />
+            onBlur={() => model !== s.model && save({ agents: { [agent]: { model } } }, `${name} model saved`)} />
           <datalist id={`models-${agent}`}>{list.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</datalist>
         </div>
-        <div className="field"><label>Effort</label>
-          <select value={s.effort} onChange={(e) => save({ agents: { [agent]: { effort: e.target.value } } }, `${AGENT_LABEL[agent]} effort saved`)} style={{ minWidth: 0 }}>
+        {efforts.length > 0 && <div className="field"><label>Effort</label>
+          <select value={s.effort} onChange={(e) => save({ agents: { [agent]: { effort: e.target.value } } }, `${name} effort saved`)} style={{ minWidth: 0 }}>
             <option value="">default</option>{efforts.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select></div>
+          </select></div>}
       </div>
 
-      <AutoText label="What the head is told this agent is good at" value={config.strengths[agent]} max={600} rows={3}
+      <AutoText label="What the head is told this agent is good at" value={config.strengths[agent] ?? ''} max={600} rows={3}
         onSave={(v) => save({ strengths: { [agent]: v } }, 'Saved')} hint="Used for planning when there are no measurements." />
-      <AutoText label={`Extra rules only for ${AGENT_LABEL[agent]}`} value={config.instructions.byAgent[agent]} max={2000} rows={2}
+      <AutoText label={`Extra rules only for ${name}`} value={config.instructions.byAgent[agent] ?? ''} max={2000} rows={2}
         placeholder="e.g. Prefer small commits. Never add dependencies." onSave={(v) => save({ instructions: { byAgent: { [agent]: v } } }, 'Saved')} />
 
       <div className="stack" style={{ gap: 7 }}>
@@ -75,7 +76,7 @@ export function AgentCard({ agent, info, config, models, cal, save }: { agent: A
           const v = sc?.skills[k];
           return (
             <div className="score" key={k}><span>{SKILL_LABEL[k] ?? k}</span>
-              <div className={`bar ${v ? '' : 'nodata'}`} style={{ ['--c' as string]: COLOR[agent] }}><i style={{ width: v ? pct(v.score) : '0%' }} /></div>
+              <div className={`bar ${v ? '' : 'nodata'}`} style={{ ['--c' as string]: agentColor(agent) }}><i style={{ width: v ? pct(v.score) : '0%' }} /></div>
               <span className="mono" style={{ textAlign: 'right' }}>{v ? pct(v.score) : '–'}</span></div>
           );
         })}
@@ -89,6 +90,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
   const job = cal?.job;
   const running = !!job?.running;
   const p = job?.progress;
+  const { labels } = useAgentMeta();
   const [only, setOnly] = useState<AgentId | ''>('');
   async function start(mode: 'quick' | 'full') {
     try { await api.startCalibration(mode, only ? [only] : undefined); onChanged(); } catch (e) { say((e as Error).message, true); }
@@ -110,7 +112,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
           <button className="btn primary" onClick={() => start('quick')} disabled={!installed.length}>Run quick calibration</button>
           <button className="btn" onClick={() => start('full')} disabled={!installed.length}>Run full</button>
           <select value={only} onChange={(e) => setOnly(e.target.value as AgentId | '')} aria-label="Which agents" style={{ minWidth: 0 }}>
-            <option value="">all agents</option>{installed.map((a) => <option key={a} value={a}>{AGENT_LABEL[a]} only</option>)}
+            <option value="">all agents</option>{installed.map((a) => <option key={a} value={a}>{agentLabel(a, labels)} only</option>)}
           </select>
           <span className="faint" style={{ fontSize: 13 }}>Quick: {taskCount('quick')} tasks × {nAgents} agent{nAgents === 1 ? '' : 's'} (a few minutes). Full: {taskCount('full')} tasks each.</span>
         </div>
@@ -128,7 +130,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
       <table>
         <thead><tr><th>Agent</th>{(cal?.skills ?? []).map((k) => <th key={k}>{SKILL_LABEL[k] ?? k}</th>)}<th>Speed</th><th>Measured with</th></tr></thead>
         <tbody>
-          {AGENTS.map((a) => {
+          {agents.filter((x) => x.installed || cal?.scores[x.agent]).map((x) => x.agent).map((a) => {
             const sc = cal?.scores[a];
             const avg = sc && Object.values(sc.skills).length ? Math.round(Object.values(sc.skills).reduce((x, v) => x + v.avgMs, 0) / Object.values(sc.skills).length) : null;
             return (
@@ -136,7 +138,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
                 <td><AgentTag agent={a} /></td>
                 {(cal?.skills ?? []).map((k) => { const v = sc?.skills[k]; return (
                   <td key={k}><div className="cell"><b style={{ color: v ? (v.score >= 0.8 ? 'var(--good)' : v.score >= 0.5 ? 'var(--warn)' : 'var(--bad)') : 'var(--faint)' }}>{v ? pct(v.score) : '–'}</b>
-                    <div className={`bar ${v ? '' : 'nodata'}`} style={{ ['--c' as string]: COLOR[a] }}><i style={{ width: v ? pct(v.score) : '0%' }} /></div></div></td>
+                    <div className={`bar ${v ? '' : 'nodata'}`} style={{ ['--c' as string]: agentColor(a) }}><i style={{ width: v ? pct(v.score) : '0%' }} /></div></div></td>
                 ); })}
                 <td className="mono">{avg ? formatDuration(avg) + '/task' : '–'}</td>
                 <td className="faint" style={{ fontSize: 12 }}>{sc ? <>{sc.model || 'default model'}{sc.effort ? `, ${sc.effort}` : ''}{sc.stale && <> <span className="pill warn">out of date</span></>}{sc.errors ? <> <span className="pill bad">{sc.errors} errored</span></> : null}</> : 'not measured'}</td>
@@ -149,7 +151,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
       <details>
         <summary>Task-by-task results</summary>
         <div className="stack" style={{ gap: 10, marginTop: 10 }}>
-          {AGENTS.filter((a) => detailRows(a).length).map((a) => (
+          {agents.map((x) => x.agent).filter((a) => detailRows(a).length).map((a) => (
             <div key={a} className="card" style={{ padding: 12 }}>
               <AgentTag agent={a} />
               {detailRows(a).map((d) => (
@@ -160,7 +162,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
               ))}
             </div>
           ))}
-          {!AGENTS.some((a) => detailRows(a).length) && <span className="faint">Nothing yet.</span>}
+          {!agents.some((x) => detailRows(x.agent).length) && <span className="faint">Nothing yet.</span>}
         </div>
       </details>
 
@@ -172,11 +174,11 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
   );
 }
 
-export function AgentSelect({ value, onChange, label, installed }: { value: AgentId; onChange: (a: AgentId) => void; label: string; installed: (a: AgentId) => boolean | undefined }) {
+export function AgentSelect({ value, onChange, label, agents, needsRead }: { value: AgentId; onChange: (a: AgentId) => void; label: string; agents: AgentInfo[]; needsRead?: boolean }) {
   return (
     <div className="field"><label>{label}</label>
-      <select value={value} onChange={(e) => onChange(e.target.value as AgentId)}>
-        {AGENTS.map((a) => <option key={a} value={a} disabled={!installed(a)}>{AGENT_LABEL[a]}{installed(a) ? '' : ' (not installed)'}</option>)}
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {agents.map((a) => { const ok = a.installed && (!needsRead || a.canRead); return <option key={a.agent} value={a.agent} disabled={!ok}>{a.label}{!a.installed ? ' (not installed)' : needsRead && !a.canRead ? ' (edit-only)' : ''}</option>; })}
       </select></div>
   );
 }

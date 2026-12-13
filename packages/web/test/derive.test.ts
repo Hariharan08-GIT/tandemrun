@@ -74,3 +74,29 @@ new file mode 100644
 });
 
 test('formatDuration', () => { assert.equal(formatDuration(4200), '4s'); assert.equal(formatDuration(125000), '2m 05s'); });
+
+import { agentColor, agentLabel } from '../lib/derive.ts';
+
+test('custom agents: labels from the plugin, stable distinct colours, built-ins keep theirs', () => {
+  assert.equal(agentLabel('claude'), 'Claude');
+  assert.equal(agentLabel('tinybot', { tinybot: 'TinyBot' }), 'TinyBot');
+  assert.equal(agentLabel('aider'), 'Aider', 'falls back to a capitalised id');
+  assert.equal(agentColor('claude'), 'var(--claude)');
+  assert.equal(agentColor('aider'), agentColor('aider'));
+  assert.notEqual(agentColor('aider'), agentColor('opencode'));
+  const st = derive([
+    { kind: 'plan', source: 'head', steps: [{ id: 's1', agent: 'tinybot', mode: 'write', goal: 'build', needs: [] }] },
+    { kind: 'step_started', id: 's1', agent: 'tinybot', slot: 'tinybot:1', mode: 'write' }], { tinybot: 'TinyBot' });
+  assert.equal(statusLine(st, { tinybot: 'TinyBot' }), 'TinyBot is writing code');
+  assert.match(st.log.at(-1)!.text, /TinyBot started s1/);
+});
+
+test('derive: a write step that finished but changed nothing is marked changed=false', () => {
+  const st = derive([
+    { kind: 'plan', source: 'head', steps: [{ id: 's1', agent: 'agy', mode: 'write', goal: 'build', needs: [] }] },
+    { kind: 'step_started', id: 's1', agent: 'agy', slot: 'agy:1', mode: 'write' },
+    { kind: 'step_finished', id: 's1', agent: 'agy', ok: true, status: 'done', summary: 'x', durationMs: 5, changed: false }]);
+  assert.equal(st.steps[0]!.changed, false);
+  assert.equal(derive([{ kind: 'plan', source: 'head', steps: [{ id: 's1', agent: 'agy', mode: 'write', goal: 'b', needs: [] }] },
+    { kind: 'step_finished', id: 's1', agent: 'agy', ok: true, status: 'done', summary: '', durationMs: 1 }]).steps[0]!.changed, undefined);
+});

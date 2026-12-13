@@ -3,11 +3,11 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, openEvents, type DiffResult, type RunView } from '../../../lib/api';
-import { AGENT_LABEL, derive, formatDuration, statusLine, type AgentId, type RunEvt, type StepView } from '../../../lib/derive';
+import { derive, formatDuration, statusLine, type RunEvt, type StepView } from '../../../lib/derive';
+import { useAgentMeta } from '../../../components/AgentMeta';
 import { AgentTag, Elapsed, Spinner, StatusPill, useToast } from '../../../components/bits';
 import DiffView from '../../../components/DiffView';
 
-const ORDER: AgentId[] = ['claude', 'codex', 'agy'];
 
 export default function RunPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,6 +17,7 @@ export default function RunPage() {
   const [error, setError] = useState('');
   const [acting, setActing] = useState('');
   const [toast, say] = useToast();
+  const { labels } = useAgentMeta();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = useCallback(() => api.run(id).then(setView, (e) => setError(e instanceof ApiError ? e.message : String(e))), [id]);
@@ -32,7 +33,7 @@ export default function RunPage() {
     return () => { close(); if (timer.current) clearTimeout(timer.current); };
   }, [id, refresh, softRefresh]);
 
-  const st = useMemo(() => derive(events), [events]);
+  const st = useMemo(() => derive(events, labels), [events, labels]);
   const run = view?.run;
   const finished = !!run && run.status !== 'running';
   const canReview = !!run && ['done', 'failed', 'cancelled', 'interrupted'].includes(run.status);
@@ -52,7 +53,9 @@ export default function RunPage() {
   if (!run) return <div className="empty" style={{ paddingTop: 60 }}><Spinner /> Loading…</div>;
 
   const files = diff?.files ?? [];
-  const lanes = ORDER.map((a) => ({ agent: a, steps: st.steps.filter((s) => s.agent === a) })).filter((l) => l.steps.length);
+  // one lane per agent that has steps, in the order they first appear in the plan (built-ins and custom agents alike)
+  const laneAgents = [...new Set(st.steps.map((s) => s.agent))];
+  const lanes = laneAgents.map((a) => ({ agent: a, steps: st.steps.filter((s) => s.agent === a) }));
   const stepsDone = st.steps.filter((s) => s.status === 'done').length;
   const verdict = run.status === 'merged' ? 'merged' : run.status === 'discarded' ? 'discarded' : run.ok ? 'ok' : run.status === 'cancelled' ? 'stopped' : 'bad';
 
@@ -76,8 +79,8 @@ export default function RunPage() {
       {!finished && (
         <div className="card">
           {st.phase === 'awaiting_approval'
-            ? <div className="status"><span className="dot" style={{ background: 'var(--warn)' }} /><span>{statusLine(st)}</span></div>
-            : <div className="status"><Spinner /><span className="pulse">{statusLine(st)}</span></div>}
+            ? <div className="status"><span className="dot" style={{ background: 'var(--warn)' }} /><span>{statusLine(st, labels)}</span></div>
+            : <div className="status"><Spinner /><span className="pulse">{statusLine(st, labels)}</span></div>}
           {run.status === 'running' && !view?.controllable && <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Started from your terminal — you can watch it here, and stop it there.</p>}
           {st.failovers > 0 && <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>Switched accounts {st.failovers}× after a quota or login problem — handled automatically.</p>}
         </div>
@@ -164,6 +167,7 @@ function StepCard({ s }: { s: StepView }) {
         {s.slot && <span className="mono">{s.slot}</span>}
         {s.needs.length > 0 && <span>after {s.needs.join(', ')}</span>}
         {s.durationMs != null && <span>{formatDuration(s.durationMs)}</span>}
+        {s.mode === 'write' && s.status === 'done' && s.changed === false && <span className="pill warn" title="The agent said it was done but no file changed">changed no files</span>}
         {s.status === 'running' && (s.idleSec ?? 0) > 60 && <span style={{ color: 'var(--warn)' }}>quiet for {s.idleSec}s</span>}
       </div>
       {s.summary && s.status !== 'pending' && <div className="sum">{s.summary.replace(/\s+/g, ' ').slice(0, 220)}</div>}

@@ -1,7 +1,7 @@
 {
   "name": "foundry",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.4.0",
   "description": "Foundry: one head agent coordinating many coding agents (Claude Code, AGY, Codex) from a single prompt.",
   "type": "module",
   "workspaces": [
@@ -18,5 +18,9 @@
   "devDependencies": {
     "typescript": "^5.9.0",
     "@types/node": "^24.0.0"
-  }
+  },
+  "bin": {
+    "foundry": "packages/cli/src/index.ts"
+  },
+  "license": "MIT"
 }

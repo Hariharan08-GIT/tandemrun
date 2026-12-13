@@ -1,6 +1,6 @@
 // Pure logic: turns the run's event stream into what the screen shows. No React, no imports (unit-testable in node).
 
-export type AgentId = 'claude' | 'agy' | 'codex';
+export type AgentId = string;
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 
 export interface RunEvt { seq?: number; t?: number; kind: string; [k: string]: any }
@@ -8,6 +8,8 @@ export interface RunEvt { seq?: number; t?: number; kind: string; [k: string]: a
 export interface StepView {
   id: string; agent: AgentId; mode: 'read' | 'write'; goal: string; needs: string[];
   status: StepStatus; slot?: string; summary: string; durationMs?: number; startedAt?: number; idleSec?: number; round: number;
+  /** Write steps: false = the agent reported success but no file changed. */
+  changed?: boolean;
 }
 export interface RunState {
   phase: 'starting' | 'setup' | 'planning' | 'awaiting_approval' | 'running' | 'verifying' | 'deciding' | 'finished';
@@ -23,9 +25,19 @@ export interface RunState {
   failovers: number;
 }
 
-export const AGENT_LABEL: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex', agy: 'AGY' };
+export const AGENT_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', agy: 'AGY' };
+export type Labels = Record<string, string>;
+/** Display name: the plugin's own label, else a built-in name, else the id capitalised. */
+export const agentLabel = (id: string, labels?: Labels): string => labels?.[id] ?? AGENT_LABEL[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+const BUILTIN_COLOR: Record<string, string> = { claude: 'var(--claude)', codex: 'var(--codex)', agy: 'var(--agy)' };
+/** Built-ins keep their brand colours; custom agents get a stable colour derived from their id. */
+export function agentColor(id: string): string {
+  if (BUILTIN_COLOR[id]) return BUILTIN_COLOR[id]!;
+  let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h} 65% 68%)`;
+}
 
-export function derive(events: RunEvt[]): RunState {
+export function derive(events: RunEvt[], labels?: Labels): RunState {
   const st: RunState = { phase: 'starting', steps: [], log: [], waiting: [], failovers: 0 };
   const byId = new Map<string, StepView>();
   const log = (e: RunEvt, text: string, tone: 'info' | 'good' | 'bad' = 'info') => st.log.push({ t: e.t ?? 0, text, tone });
@@ -34,7 +46,7 @@ export function derive(events: RunEvt[]): RunState {
     switch (e.kind) {
       case 'run_started': log(e, 'Run started'); break;
       case 'setup': st.setup = { ok: e.ok, cmd: e.cmd }; log(e, e.ok ? 'Dependencies installed' : 'Dependency install failed (continuing)', e.ok ? 'good' : 'bad'); st.phase = 'planning'; break;
-      case 'planning': st.phase = 'planning'; st.head = e.head; log(e, `${AGENT_LABEL[e.head as AgentId] ?? e.head} is planning the work`); break;
+      case 'planning': st.phase = 'planning'; st.head = e.head; log(e, `${agentLabel(e.head, labels)} is planning the work`); break;
       case 'plan':
         st.planNote = e.note; st.planSource = e.source;
         for (const s of e.steps ?? []) addStep(s, 0);
@@ -48,14 +60,14 @@ export function derive(events: RunEvt[]): RunState {
         const s = byId.get(e.id);
         if (s) { s.status = 'running'; s.slot = e.slot; s.startedAt = e.t; s.idleSec = 0; }
         st.waiting = st.waiting.filter((x) => x !== e.id); st.phase = 'running';
-        log(e, `${AGENT_LABEL[e.agent as AgentId] ?? e.agent} started ${e.id}${s ? `: ${short(s.goal)}` : ''}`);
+        log(e, `${agentLabel(e.agent, labels)} started ${e.id}${s ? `: ${short(s.goal)}` : ''}`);
         break;
       }
       case 'step_failover': st.failovers++; log(e, `${e.id}: ${e.from} ${e.reason}; switching account`, 'bad'); break;
       case 'step_heartbeat': { const s = byId.get(e.id); if (s) s.idleSec = e.idleSec; break; }
       case 'step_finished': {
         const s = byId.get(e.id);
-        if (s) { s.status = e.status; s.summary = e.summary; s.durationMs = e.durationMs; }
+        if (s) { s.status = e.status; s.summary = e.summary; s.durationMs = e.durationMs; if (typeof e.changed === 'boolean') s.changed = e.changed; }
         log(e, `${e.id} ${e.ok ? 'done' : e.status}`, e.ok ? 'good' : 'bad');
         break;
       }
@@ -83,8 +95,8 @@ export function derive(events: RunEvt[]): RunState {
 const short = (s: string) => (s.length > 70 ? s.slice(0, 67) + '…' : s);
 
 /** "Codex is looking into …" — the one plain-English line shown at the top of a run. */
-export function statusLine(st: RunState): string {
-  const head = AGENT_LABEL[st.head ?? 'claude'];
+export function statusLine(st: RunState, labels?: Labels): string {
+  const head = agentLabel(st.head ?? 'claude', labels);
   switch (st.phase) {
     case 'starting': return 'Getting things ready…';
     case 'setup': return 'Installing dependencies…';
@@ -95,7 +107,7 @@ export function statusLine(st: RunState): string {
     default: {
       const running = st.steps.filter((s) => s.status === 'running');
       if (!running.length) return st.verify === undefined && st.steps.some((s) => s.mode === 'write' && s.status === 'done') ? 'Checking the work…' : 'Working…';
-      return running.map((s) => `${AGENT_LABEL[s.agent]} is ${s.mode === 'write' ? 'writing code' : 'looking into it'}`).join(' · ');
+      return running.map((s) => `${agentLabel(s.agent, labels)} is ${s.mode === 'write' ? 'writing code' : 'looking into it'}`).join(' · ');
     }
   }
 }

@@ -1,11 +1,9 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api, type AppState, type CalibrationView, type Config, type ModelsView, type PresetView } from '../../lib/api';
-import { AGENT_LABEL, type AgentId } from '../../lib/derive';
 import { AgentTag, useToast } from '../../components/bits';
+import Health from '../../components/Health';
 import { AgentCard, AgentSelect, AutoText, CalibrationPanel, NumField, Presets } from '../../components/Customize';
-
-const AGENTS: AgentId[] = ['claude', 'codex', 'agy'];
 
 export default function Advanced() {
   const [state, setState] = useState<AppState | null>(null);
@@ -28,13 +26,12 @@ export default function Advanced() {
   if (error && !state) return <div className="banner bad" style={{ marginTop: 40 }}>{error}</div>;
   if (!state) return <div className="empty">Loading…</div>;
   const c: Config = state.config;
-  const installed = (a: AgentId) => state.agents.find((x) => x.agent === a)?.installed;
   return (
     <div className="stack" style={{ paddingTop: 20 }}>
       {toast}
       <div><h1 style={{ fontSize: 30 }}>Advanced</h1><p className="muted" style={{ margin: '6px 0 0' }}>You never have to touch these. Every change saves instantly and applies to the next run.</p></div>
       <nav className="subnav" aria-label="Sections">
-        {[['presets', 'Presets'], ['team', 'Your team'], ['rules', 'House rules'], ['calibration', 'Calibration'], ['limits', 'Limits'], ['accounts', 'Accounts']].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
+        {[['health', 'Health'], ['presets', 'Presets'], ['team', 'Your team'], ['custom', 'Custom agents'], ['rules', 'House rules'], ['calibration', 'Calibration'], ['limits', 'Limits'], ['accounts', 'Accounts']].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
       </nav>
 
       <section className="card stack" style={{ gap: 18 }}>
@@ -57,6 +54,11 @@ export default function Advanced() {
         </div>
       </section>
 
+      <section id="health" className="card stack" style={{ gap: 14 }}>
+        <h2 style={{ margin: 0 }}>Health check</h2>
+        <Health />
+      </section>
+
       <section id="presets" className="card stack" style={{ gap: 14 }}>
         <h2 style={{ margin: 0 }}>Presets</h2>
         <Presets presets={presets} onApply={(n) => api.applyPreset(n).then(() => { say('Preset applied'); load(); }, (e) => say(e.message, true))} />
@@ -65,18 +67,33 @@ export default function Advanced() {
       <section id="team" className="stack" style={{ gap: 14 }}>
         <div className="spread"><h2 style={{ margin: 0 }}>Your team</h2>
           <div className="row" style={{ gap: 12 }}>
-            <AgentSelect installed={installed} label="Head agent" value={c.head} onChange={(a) => save({ head: a })} />
+            <AgentSelect agents={state.agents} needsRead label="Head agent" value={c.head} onChange={(a) => save({ head: a })} />
           </div></div>
         <div className="team">
-          {AGENTS.map((a) => <AgentCard key={a} agent={a} info={state.agents.find((x) => x.agent === a)} config={c} models={models} cal={cal} save={save} />)}
+          {state.agents.map((x) => <AgentCard key={x.agent} agent={x.agent} info={x} config={c} models={models} cal={cal} save={save} />)}
         </div>
         <details><summary>Fallback roles (used only if the head can’t produce a plan)</summary>
           <div className="grid2" style={{ marginTop: 12 }}>
-            <AgentSelect installed={installed} label="Research" value={c.roles.research} onChange={(a) => save({ roles: { research: a } })} />
-            <AgentSelect installed={installed} label="Building" value={c.roles.build} onChange={(a) => save({ roles: { build: a } })} />
-            <AgentSelect installed={installed} label="Review" value={c.roles.review} onChange={(a) => save({ roles: { review: a } })} />
+            <AgentSelect agents={state.agents} needsRead label="Research" value={c.roles.research} onChange={(a) => save({ roles: { research: a } })} />
+            <AgentSelect agents={state.agents} label="Building" value={c.roles.build} onChange={(a) => save({ roles: { build: a } })} />
+            <AgentSelect agents={state.agents} needsRead label="Review" value={c.roles.review} onChange={(a) => save({ roles: { review: a } })} />
           </div>
         </details>
+      </section>
+
+      <section id="custom" className="card stack" style={{ gap: 12 }}>
+        <div className="spread"><h2 style={{ margin: 0 }}>Custom agents</h2>
+          <button className="btn" onClick={() => api.reloadAgents().then(() => { say('Agents reloaded'); load(); }, (e) => say(e.message, true))}>Reload agents</button></div>
+        <p className="muted" style={{ margin: 0 }}>Any command-line coding agent can join the team with a small JSON file. Create one with <span className="mono">foundry agent new &lt;id&gt; --command "mytool {'{prompt}'}"</span>, then reload here.</p>
+        {state.agents.filter((a) => a.custom).map((a) => (
+          <div className="slotrow" key={a.agent} style={{ gridTemplateColumns: '140px 1fr auto' }}>
+            <AgentTag agent={a.agent} /><span className="muted" style={{ fontSize: 13 }}>{a.canRead ? 'can plan, research and review' : 'edit-only (cannot run read-only)'}</span>
+            <span className={`pill ${a.installed ? 'good' : 'bad'}`}>{a.installed ? 'found' : 'not found'}</span>
+          </div>
+        ))}
+        {state.agents.every((a) => !a.custom) && <span className="faint" style={{ fontSize: 13 }}>No custom agents yet.</span>}
+        {state.agentErrors.map((e) => <div key={e.file} className="banner warn" style={{ padding: '10px 14px' }}><span><b>{e.file}</b> was ignored: {e.error}</span></div>)}
+        {state.agentsDir && <span className="faint mono" style={{ fontSize: 12 }}>{state.agentsDir}</span>}
       </section>
 
       <section id="rules" className="card stack" style={{ gap: 18 }}>

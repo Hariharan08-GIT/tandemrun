@@ -43,7 +43,7 @@ export function extractJson(text: string): unknown {
   throw new Error('no JSON object found in head output');
 }
 
-interface Rules { available: AgentId[]; maxSteps: number; existingIds?: string[] }
+interface Rules { available: AgentId[]; maxSteps: number; existingIds?: string[]; /** Agents that cannot be run read-only may only get "write" steps. */ canRead?: (a: AgentId) => boolean }
 
 /** Strict kernel-side validation: the head's output is untrusted input. */
 export function validateSteps(raw: unknown, r: Rules): Validated<PlanStep[]> | Invalid {
@@ -58,6 +58,7 @@ export function validateSteps(raw: unknown, r: Rules): Validated<PlanStep[]> | I
     if (seen.has(s.id)) return { ok: false, error: `${where}: duplicate id "${s.id}"` };
     if (!r.available.includes(s.agent)) return { ok: false, error: `${where}: agent "${s.agent}" is not available (use one of ${r.available.join(', ')})` };
     if (s.mode !== 'read' && s.mode !== 'write') return { ok: false, error: `${where}: mode must be "read" or "write"` };
+    if (s.mode === 'read' && r.canRead && !r.canRead(s.agent)) return { ok: false, error: `${where}: agent "${s.agent}" cannot run read-only steps (give it a "write" step, or use another agent for this step)` };
     if (typeof s.goal !== 'string' || !s.goal.trim() || s.goal.length > 3000) return { ok: false, error: `${where}: goal must be 1-3000 chars` };
     const needs = s.needs ?? [];
     if (!Array.isArray(needs) || needs.some((n: unknown) => typeof n !== 'string' || !seen.has(n)))
@@ -98,10 +99,13 @@ export function skillScore(sc: AgentScores | undefined, skills: string[]): numbe
 }
 
 /** Best measured agent for a role (needs measurements for at least two agents), else the configured one. */
-export function bestAgent(role: 'research' | 'build' | 'review', cfg: FoundryConfig, available: AgentId[], scores?: Scores): AgentId {
-  const configured = available.includes(cfg.roles[role]) ? cfg.roles[role] : available.includes(cfg.head) ? cfg.head : available[0]!;
+export function bestAgent(role: 'research' | 'build' | 'review', cfg: FoundryConfig, available: AgentId[], scores?: Scores, canRead: (a: AgentId) => boolean = () => true): AgentId {
+  // research/review steps are read-only, so only agents that can run read-only qualify
+  const eligible = role === 'build' ? available : available.filter(canRead);
+  if (!eligible.length) return available[0]!;
+  const configured = eligible.includes(cfg.roles[role]) ? cfg.roles[role] : eligible.includes(cfg.head) ? cfg.head : eligible[0]!;
   if (!cfg.useCalibration || !scores) return configured;
-  const ranked = available.map((a) => ({ a, s: skillScore(scores[a], ROLE_SKILLS[role]) })).filter((x): x is { a: AgentId; s: number } => x.s !== null);
+  const ranked = eligible.map((a) => ({ a, s: skillScore(scores[a], ROLE_SKILLS[role]) })).filter((x): x is { a: AgentId; s: number } => x.s !== null);
   if (ranked.length < 2) return configured;
   ranked.sort((x, y) => y.s - x.s || (x.a === configured ? -1 : y.a === configured ? 1 : 0));
   return ranked[0]!.a;
@@ -117,8 +121,8 @@ export function measuredLine(agent: AgentId, scores?: Scores): string {
 }
 
 /** Used when the head cannot produce a valid plan: the Phase 0 research -> build -> review shape. */
-export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentId[], scores?: Scores): Plan {
-  const pick = (role: 'research' | 'build' | 'review'): AgentId => bestAgent(role, cfg, available, scores);
+export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentId[], scores?: Scores, canRead?: (a: AgentId) => boolean): Plan {
+  const pick = (role: 'research' | 'build' | 'review'): AgentId => bestAgent(role, cfg, available, scores, canRead);
   return {
     note: 'fallback plan (head could not produce a valid one)',
     steps: [
@@ -131,12 +135,12 @@ export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentI
 
 const STEP_SCHEMA = `{ "id": "s1", "agent": "<agent>", "mode": "read" | "write", "goal": "<what this step must achieve>", "needs": ["<earlier step ids>"] }`;
 
-export function planPrompt(task: string, cfg: FoundryConfig, available: AgentId[], files: string, scores?: Scores): string {
+export function planPrompt(task: string, cfg: FoundryConfig, available: AgentId[], files: string, scores?: Scores, canRead: (a: AgentId) => boolean = () => true): string {
   return `You are the HEAD agent of a team of coding agents. Plan the work; do not do it now.
 Reply with ONE JSON object and nothing else.
 
 TEAM (agent: strengths):
-${available.map((a) => `- ${a}${a === cfg.head ? ' (you, the head)' : ''}: ${cfg.strengths[a]}${cfg.useCalibration ? measuredLine(a, scores) : ''}`).join('\n')}
+${available.map((a) => `- ${a}${a === cfg.head ? ' (you, the head)' : ''}: ${cfg.strengths[a] ?? ''}${canRead(a) ? '' : ' (EDIT-ONLY: cannot do read-only steps such as research or review)'}${cfg.useCalibration ? measuredLine(a, scores) : ''}`).join('\n')}
 
 RULES
 - 2 to 6 steps. Step ids are s1, s2, ... "needs" lists EARLIER step ids whose output the step receives.
@@ -166,7 +170,7 @@ export interface Digest {
 }
 
 export function houseRules(cfg: FoundryConfig, forHead = false, agent?: AgentId): string {
-  const parts = [cfg.instructions.global, forHead ? cfg.instructions.head : '', agent ? cfg.instructions.byAgent[agent] : ''].map((x) => x.trim()).filter(Boolean);
+  const parts = [cfg.instructions.global, forHead ? cfg.instructions.head : '', agent ? cfg.instructions.byAgent[agent] ?? '' : ''].map((x) => x.trim()).filter(Boolean);
   return parts.length ? `\nUSER'S HOUSE RULES (follow these):\n${parts.join('\n')}\n` : '';
 }
 

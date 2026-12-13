@@ -1,5 +1,5 @@
 import type { AgentId } from './types.ts';
-import type { FoundryConfig } from './config.ts';
+import { EFFORTS, type FoundryConfig } from './config.ts';
 
 export interface Preset {
   label: string;
@@ -23,23 +23,27 @@ export const PRESETS: Record<string, Preset> = {
   },
 };
 
-const effortFor = (p: Preset, a: AgentId) => (typeof p.effort === 'string' ? p.effort : p.effort[a] ?? '');
+/** The effort a preset wants for an agent, or '' when that agent has no such setting. */
+const effortFor = (p: Preset, a: AgentId, efforts: Record<string, string[]>) => {
+  const want = typeof p.effort === 'string' ? p.effort : p.effort[a] ?? '';
+  return want === '' || (efforts[a] ?? []).includes(want) ? want : '';
+};
 
 /** Config patch for a preset. Keeps the user's model choices; only effort and limits change. */
-export function presetPatch(name: string, cfg: FoundryConfig): Partial<FoundryConfig> {
+export function presetPatch(name: string, cfg: FoundryConfig, efforts: Record<string, string[]> = EFFORTS): Partial<FoundryConfig> {
   const p = PRESETS[name];
   if (!p) throw new Error(`unknown preset "${name}"`);
   const agents = structuredClone(cfg.agents);
-  for (const a of Object.keys(agents) as AgentId[]) agents[a].effort = effortFor(p, a);
+  for (const a of Object.keys(agents)) agents[a]!.effort = effortFor(p, a, efforts);
   return { ...p.limits, agents };
 }
 
 /** Which preset the current settings equal, or null when customised. */
-export function matchingPreset(cfg: FoundryConfig): string | null {
+export function matchingPreset(cfg: FoundryConfig, efforts: Record<string, string[]> = EFFORTS): string | null {
   for (const [name, p] of Object.entries(PRESETS)) {
     const l = p.limits;
     if (cfg.maxParallel === l.maxParallel && cfg.maxRounds === l.maxRounds && cfg.stageTimeoutMin === l.stageTimeoutMin && cfg.stallMin === l.stallMin &&
-      (Object.keys(cfg.agents) as AgentId[]).every((a) => cfg.agents[a].effort === effortFor(p, a))) return name;
+      Object.keys(cfg.agents).every((a) => cfg.agents[a]!.effort === effortFor(p, a, efforts))) return name;
   }
   return null;
 }

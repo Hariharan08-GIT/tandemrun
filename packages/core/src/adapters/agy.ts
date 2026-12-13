@@ -19,6 +19,7 @@ function accountEmail(n: string): string {
  */
 export const agy: Adapter = {
   id: 'agy',
+  meta: { label: 'AGY', efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], canRead: true, strengths: 'writing and fixing code, implementing features, writing tests. Weak at visual/frontend design.' },
   async detect() {
     if (which('agy-account')) {
       let names: string[] = [];

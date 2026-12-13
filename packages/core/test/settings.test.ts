@@ -15,8 +15,8 @@ test('config validation: model, effort, strengths, instructions, useCalibration'
   assert.ok(v.ok);
   if (!v.ok) return;
   assert.deepEqual(v.value.agents!.claude, { model: 'opus', effort: 'high' });
-  assert.equal(v.value.agents!.codex.effort, 'medium');
-  assert.equal(v.value.agents!.agy.model, '', 'untouched agents keep their settings');
+  assert.equal(v.value.agents!.codex!.effort, 'medium');
+  assert.equal(v.value.agents!.agy!.model, '', 'untouched agents keep their settings');
   assert.equal(v.value.strengths!.agy, 'fast coder');
   assert.equal(v.value.instructions!.byAgent.agy, 'No new deps.');
   assert.equal(v.value.instructions!.byAgent.claude, '');
@@ -52,10 +52,10 @@ test('adapters pass model and effort as separate args; unsafe values are dropped
 });
 
 test('presets: patch keeps models, sets effort+limits; matchingPreset recognises and detects customisation', () => {
-  const c = cur(); c.agents.claude.model = 'opus';
+  const c = cur(); c.agents.claude!.model = 'opus';
   const patch = presetPatch('thorough', c);
-  assert.equal(patch.agents!.claude.model, 'opus');
-  assert.equal(patch.agents!.agy.effort, 'high');
+  assert.equal(patch.agents!.claude!.model, 'opus');
+  assert.equal(patch.agents!.agy!.effort, 'high');
   assert.equal(patch.maxRounds, PRESETS.thorough!.limits.maxRounds);
   const applied = { ...c, ...patch } as FoundryConfig;
   assert.equal(matchingPreset(applied), 'thorough');

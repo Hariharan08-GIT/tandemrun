@@ -6,6 +6,7 @@ const WRITE_TOOLS = 'Read,Grep,Glob,Edit,Write,NotebookEdit';
 
 export const claude: Adapter = {
   id: 'claude',
+  meta: { label: 'Claude', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], canRead: true, strengths: 'planning, review, frontend/UI design, tricky debugging; strong at everything.' },
   async detect() {
     return which('claude') ? [{ id: 'claude:1', label: 'Claude Code', prefix: ['claude'] }] : [];
   },

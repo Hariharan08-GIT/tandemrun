@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentId } from './types.ts';
+import { MODEL_RE } from './safe.ts';
 
 export type UiMode = 'cli' | 'web';
 export type Autonomy = 'unattended' | 'approve';
@@ -18,7 +19,7 @@ export interface Instructions {
   /** Extra guidance only for the head agent's planning and decisions. */
   head: string;
   /** Extra rules per agent. */
-  byAgent: Record<AgentId, string>;
+  byAgent: Record<string, string>;
 }
 
 /** Effort scales the three CLIs accept. */
@@ -48,9 +49,9 @@ export interface FoundryConfig {
   /** Hard cap on steps in a run, including head-added ones. */
   maxSteps: number;
   /** What the head is told each agent is good at. Phase 3 replaces these with measured scores. */
-  strengths: Record<AgentId, string>;
-  /** Per-agent model + effort. */
-  agents: Record<AgentId, AgentSettings>;
+  strengths: Record<string, string>;
+  /** Per-agent model + effort. Custom agents appear here once loaded (see withAgents). */
+  agents: Record<string, AgentSettings>;
   instructions: Instructions;
   /** Tell the head the measured calibration scores and use them for the fallback plan. */
   useCalibration: boolean;
@@ -83,7 +84,7 @@ function withDefaults(raw: any): FoundryConfig {
     ...d, ...raw,
     roles: { ...d.roles, ...(raw?.roles ?? {}) },
     strengths: { ...d.strengths, ...(raw?.strengths ?? {}) },
-    agents: Object.fromEntries((['claude', 'agy', 'codex'] as AgentId[]).map((a) => [a, { ...d.agents[a], ...(raw?.agents?.[a] ?? {}) }])) as FoundryConfig['agents'],
+    agents: Object.fromEntries([...new Set([...Object.keys(d.agents), ...Object.keys(raw?.agents ?? {})])].map((a) => [a, { model: '', effort: '', ...(d.agents[a] ?? {}), ...(raw?.agents?.[a] ?? {}) }])),
     instructions: { ...d.instructions, ...(raw?.instructions ?? {}), byAgent: { ...d.instructions.byAgent, ...(raw?.instructions?.byAgent ?? {}) } },
   };
 }
@@ -113,12 +114,14 @@ export function setConfig(patch: Partial<FoundryConfig>): FoundryConfig {
   return next;
 }
 
-const AGENT_IDS: AgentId[] = ['claude', 'agy', 'codex'];
-/** Model names go onto a command line: letters, digits and . _ - : / only, never a leading dash. */
-export const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,80}$/;
+const BUILTIN_IDS = ['claude', 'agy', 'codex'];
+
+/** Which agents exist and which effort values each accepts (built-ins plus loaded custom agents). */
+export interface KnownAgents { ids: string[]; efforts: Record<string, string[]> }
+export const BUILTIN_KNOWN: KnownAgents = { ids: BUILTIN_IDS, efforts: EFFORTS };
 
 /** Validate an untrusted config patch (from the browser). Only known keys, sane ranges. */
-export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok: true; value: Partial<FoundryConfig> } | { ok: false; error: string } {
+export function validateConfigPatch(raw: unknown, current: FoundryConfig, known: KnownAgents = BUILTIN_KNOWN): { ok: true; value: Partial<FoundryConfig> } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'body must be an object' };
   const r = raw as Record<string, unknown>;
   const out: Partial<FoundryConfig> = {};
@@ -131,13 +134,13 @@ export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok:
     for (const k of Object.keys(r)) {
       switch (k) {
         case 'ui': if (r.ui !== 'cli' && r.ui !== 'web') throw new Error('ui must be "cli" or "web"'); out.ui = r.ui; break;
-        case 'head': if (!AGENT_IDS.includes(r.head as AgentId)) throw new Error('unknown head agent'); out.head = r.head as AgentId; break;
+        case 'head': if (!known.ids.includes(r.head as string)) throw new Error('unknown head agent'); out.head = r.head as AgentId; break;
         case 'autonomy': if (r.autonomy !== 'unattended' && r.autonomy !== 'approve') throw new Error('autonomy must be "unattended" or "approve"'); out.autonomy = r.autonomy; break;
         case 'roles': {
           const ro = r.roles as Record<string, unknown>;
           const next = { ...current.roles };
           for (const role of ['research', 'build', 'review'] as const)
-            if (ro && role in ro) { if (!AGENT_IDS.includes(ro[role] as AgentId)) throw new Error(`unknown agent for role ${role}`); next[role] = ro[role] as AgentId; }
+            if (ro && role in ro) { if (!known.ids.includes(ro[role] as string)) throw new Error(`unknown agent for role ${role}`); next[role] = ro[role] as AgentId; }
           out.roles = next; break;
         }
         case 'useCalibration': if (typeof r.useCalibration !== 'boolean') throw new Error('useCalibration must be true or false'); out.useCalibration = r.useCalibration; break;
@@ -145,15 +148,17 @@ export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok:
           const a = r.agents as Record<string, any>;
           const next = structuredClone(current.agents);
           for (const id of Object.keys(a ?? {})) {
-            if (!AGENT_IDS.includes(id as AgentId)) throw new Error(`unknown agent "${id}"`);
+            if (!known.ids.includes(id)) throw new Error(`unknown agent "${id}"`);
             const v = a[id] ?? {};
+            const cur = (next[id] ??= { model: '', effort: '' });
             if ('model' in v) {
               if (typeof v.model !== 'string' || (v.model !== '' && !MODEL_RE.test(v.model))) throw new Error(`invalid model name for ${id}`);
-              next[id as AgentId].model = v.model;
+              cur.model = v.model;
             }
             if ('effort' in v) {
-              if (typeof v.effort !== 'string' || (v.effort !== '' && !EFFORTS[id as AgentId].includes(v.effort))) throw new Error(`effort for ${id} must be one of: ${EFFORTS[id as AgentId].join(', ')} (or empty for default)`);
-              next[id as AgentId].effort = v.effort;
+              const allowed = known.efforts[id] ?? [];
+              if (typeof v.effort !== 'string' || (v.effort !== '' && !allowed.includes(v.effort))) throw new Error(allowed.length ? `effort for ${id} must be one of: ${allowed.join(', ')} (or empty for default)` : `${id} has no effort setting`);
+              cur.effort = v.effort;
             }
           }
           out.agents = next; break;
@@ -162,9 +167,9 @@ export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok:
           const st = r.strengths as Record<string, unknown>;
           const next = { ...current.strengths };
           for (const id of Object.keys(st ?? {})) {
-            if (!AGENT_IDS.includes(id as AgentId)) throw new Error(`unknown agent "${id}"`);
+            if (!known.ids.includes(id)) throw new Error(`unknown agent "${id}"`);
             if (typeof st[id] !== 'string' || (st[id] as string).length > 600) throw new Error(`strengths for ${id} must be text up to 600 characters`);
-            next[id as AgentId] = (st[id] as string).trim();
+            next[id] = (st[id] as string).trim();
           }
           out.strengths = next; break;
         }
@@ -175,8 +180,8 @@ export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok:
           if (ins && 'global' in ins) next.global = text(ins.global, 4000, 'house rules');
           if (ins && 'head' in ins) next.head = text(ins.head, 2000, 'head guidance');
           for (const id of Object.keys(ins?.byAgent ?? {})) {
-            if (!AGENT_IDS.includes(id as AgentId)) throw new Error(`unknown agent "${id}"`);
-            next.byAgent[id as AgentId] = text(ins.byAgent[id], 2000, `${id} rules`);
+            if (!known.ids.includes(id)) throw new Error(`unknown agent "${id}"`);
+            next.byAgent[id] = text(ins.byAgent[id], 2000, `${id} rules`);
           }
           out.instructions = next; break;
         }
@@ -191,3 +196,7 @@ export function validateConfigPatch(raw: unknown, current: FoundryConfig): { ok:
   } catch (e) { return { ok: false, error: (e as Error).message }; }
   return { ok: true, value: out };
 }
+
+/** Safe accessors: custom agents may not have an entry until they have been configured. */
+export const agentSettings = (cfg: FoundryConfig, id: string): AgentSettings => cfg.agents[id] ?? { model: '', effort: '' };
+export const agentRules = (cfg: FoundryConfig, id: string): string => cfg.instructions.byAgent[id] ?? '';

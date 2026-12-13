@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  adapters, detectAll, detectSetupCmd, detectTestCmd, loadConfig, runAgent, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
+  loadRegistry, detectAll, detectSetupCmd, detectTestCmd, loadConfig, runAgent, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
   PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
   type AgentId, type CalibrationProgress, type FoundryConfig, type RunEvent, type Slot, type UiMode,
 } from '@foundry/core';
@@ -71,11 +71,12 @@ async function cmdPing(all: boolean) {
   const slots = await slotsByAgent();
   const cwd = mkdtempSync(join(tmpdir(), 'foundry-ping-'));
   const jobs: Promise<void>[] = [];
-  for (const id of AGENTS) {
+  const reg = loadRegistry();
+  for (const id of reg.ids()) {
     const list = (slots[id] ?? []).slice(0, all ? undefined : 1);
     if (!list.length) { console.log(`${c.bad('✘')} ${id}: not installed`); continue; }
     for (const slot of list) jobs.push((async () => {
-      const r = await runAgent(adapters[id], slot, { prompt: 'Reply with exactly: pong', cwd, mode: 'read', timeoutMs: 120_000 });
+      const r = await runAgent(reg.adapters[id]!, slot, { prompt: 'Reply with exactly: pong', cwd, mode: 'read', timeoutMs: 120_000 });
       const why = r.rateLimited ? 'out of quota' : r.events.find((e) => e.type === 'error') ? (r.events.find((e) => e.type === 'error') as any).message : r.stderrTail.trim().split('\n').pop();
       console.log(`${r.ok ? c.ok('✔') : c.bad('✘')} ${slot.id.padEnd(8)} ${(r.durationMs / 1000).toFixed(1)}s  ${r.ok ? c.dim(r.text.slice(0, 40)) : c.bad(String(why ?? 'failed').slice(0, 100))}`);
     })());

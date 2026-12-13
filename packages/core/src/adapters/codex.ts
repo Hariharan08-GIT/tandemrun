@@ -3,6 +3,7 @@ import { RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
 
 export const codex: Adapter = {
   id: 'codex',
+  meta: { label: 'Codex', efforts: ['low', 'medium', 'high'], canRead: true, strengths: 'research, reading code, web search, analysis, comparing options. Weak at writing code.' },
   async detect() {
     return which('codex') ? [{ id: 'codex:1', label: 'Codex', prefix: ['codex'] }] : [];
   },

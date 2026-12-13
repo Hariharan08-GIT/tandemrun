@@ -1,5 +1,7 @@
 /** Normalized event model: every agent adapter maps its own stream onto this. */
-export type AgentId = 'claude' | 'agy' | 'codex';
+/** Built-in agents have fixed ids; custom agents (JSON plugins) add more, so the id is just a string. */
+export type AgentId = string;
+export type BuiltinAgent = 'claude' | 'agy' | 'codex';
 
 /** read = may inspect/search only. write = may edit files inside its workdir. */
 export type AccessMode = 'read' | 'write';
@@ -43,10 +45,26 @@ export interface Slot {
   label: string;         // human label, e.g. account email
   /** Launch prefix, e.g. ["agy-account","2"]. Adapter appends its own args. */
   prefix: string[];
+  /** Extra environment for this slot only (e.g. a different API key or config dir per account). */
+  env?: Record<string, string>;
+}
+
+export interface AdapterMeta {
+  label: string;
+  /** Effort values this agent accepts (empty = the agent has no effort setting). */
+  efforts: string[];
+  /** Can this agent be run strictly read-only? If not, the planner only gives it editing steps. */
+  canRead: boolean;
+  /** Default description shown to the head until the user edits it. */
+  strengths: string;
+  custom?: boolean;
 }
 
 export interface Adapter {
   id: AgentId;
+  meta: AdapterMeta;
+  /** True for plain-text agents with no "done" event: exit code 0 means success. */
+  okOnExit?: boolean;
   /** Find usable slots on this machine. Empty array = agent not installed. */
   detect(): Promise<Slot[]>;
   build(slot: Slot, opts: RunOpts): Command;

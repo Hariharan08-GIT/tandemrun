@@ -12,7 +12,7 @@ test('runner: kernel kills a hung agent at the timeout', async () => {
 });
 
 test('runner: stall watcher kills a silent agent long before the hard timeout', async () => {
-  const silent: Adapter = { id: 'agy', detect: async () => [], parse: () => [],
+  const silent: Adapter = { id: 'agy', meta: { label: 'x', efforts: [], canRead: true, strengths: '' }, detect: async () => [], parse: () => [],
     build: () => ({ cmd: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'], stdin: null }) };
   const r = await runAgent(silent, slot('agy:1'), { prompt: '', cwd: tmpdir(), mode: 'read', timeoutMs: 20_000, stallMs: 300 });
   assert.equal(r.stalled, true);
@@ -22,7 +22,7 @@ test('runner: stall watcher kills a silent agent long before the hard timeout', 
 });
 
 test('runner: output keeps the stall timer alive', async () => {
-  const chatty: Adapter = { id: 'agy', detect: async () => [], parse: (l) => (l === 'end' ? [{ type: 'done', ok: true }] : []),
+  const chatty: Adapter = { id: 'agy', meta: { label: 'x', efforts: [], canRead: true, strengths: '' }, detect: async () => [], parse: (l) => (l === 'end' ? [{ type: 'done', ok: true }] : []),
     build: () => ({ cmd: process.execPath, args: ['-e', 'let n=0;const i=setInterval(()=>{console.log("tick");if(++n==6){console.log("end");clearInterval(i)}},100)'], stdin: null }) };
   const r = await runAgent(chatty, slot('agy:1'), { prompt: '', cwd: tmpdir(), mode: 'read', timeoutMs: 20_000, stallMs: 400 });
   assert.equal(r.ok, true);

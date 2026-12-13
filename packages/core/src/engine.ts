@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { adapters as realAdapters } from './adapters/index.ts';
+import { loadRegistry, withAgents } from './registry.ts';
 import { WRITE_RULES } from './prompts.ts';
-import { dataDir, type FoundryConfig } from './config.ts';
+import { agentSettings, dataDir, type FoundryConfig } from './config.ts';
 import {
   decisionPrompt, extractJson, fallbackPlan, houseRules, planPrompt, repairPrompt, validateDecision, validatePlan,
   type Decision, type Digest, type Plan, type PlanStep,
@@ -77,13 +77,17 @@ const newId = () => new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14
 const verdictOf = (t: string): 'approve' | 'changes' | null =>
   /^\s*APPROVE\b/i.test(t) ? 'approve' : /^\s*REQUEST_CHANGES\b/i.test(t) ? 'changes' : null;
 
-export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: EngineDeps): Promise<RunReport> {
+export async function runTask(cfgIn: FoundryConfig, opts: RunOptions, deps: EngineDeps): Promise<RunReport> {
   const { store } = deps;
-  const adaptersMap = deps.adapters ?? realAdapters;
+  const adaptersMap = deps.adapters ?? loadRegistry().adapters;
+  const cfg = withAgents(cfgIn, adaptersMap);
+  const canRead = (a: AgentId) => adaptersMap[a]?.meta.canRead !== false;
   const pool = deps.pool ?? new SlotPool(deps.slots, store);
   const available = (Object.keys(deps.slots) as AgentId[]).filter((a) => (deps.slots[a]?.length ?? 0) > 0);
   if (!available.length) throw new Error('no agents available');
-  const head: AgentId = available.includes(cfg.head) ? cfg.head : available[0]!;
+  // The head plans and decides in read-only mode, so it must be an agent that can be run read-only.
+  const head: AgentId | undefined = available.includes(cfg.head) && canRead(cfg.head) ? cfg.head : available.find(canRead);
+  if (!head) throw new Error('no available agent can run read-only steps, so nothing can plan the work');
 
   const id = newId();
   const wt: Worktree = createWorktree(opts.repoDir, id);
@@ -133,8 +137,10 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
       hb.unref?.();
       let result: RunResult;
       try {
-        result = await runAgent(adaptersMap[agent], lease.slot, {
-          prompt, cwd: wt.path, mode, tag: id, model: cfg.agents[agent].model || undefined, effort: cfg.agents[agent].effort || undefined, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
+        const adapter = adaptersMap[agent];
+        if (!adapter) throw new Error(`unknown agent "${agent}"`);
+        result = await runAgent(adapter, lease.slot, {
+          prompt, cwd: wt.path, mode, tag: id, model: agentSettings(cfg, agent).model || undefined, effort: agentSettings(cfg, agent).effort || undefined, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
           onActivity: () => { lastActivity = Date.now(); },
         });
       } finally { clearInterval(hb); }
@@ -291,10 +297,10 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
 
     // ---- 1. plan
     emit({ kind: 'planning', head });
-    const rules = { available, maxSteps: cfg.maxSteps };
+    const rules = { available, maxSteps: cfg.maxSteps, canRead };
     const scores = cfg.useCalibration ? store.getScores(cfg.agents) : undefined;
-    let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt), scores), (raw) => validatePlan(raw, rules));
-    if (!plan) { plan = fallbackPlan(opts.task, cfg, available, scores); planSource = 'fallback'; }
+    let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt), scores, canRead), (raw) => validatePlan(raw, rules));
+    if (!plan) { plan = fallbackPlan(opts.task, cfg, available, scores, canRead); planSource = 'fallback'; }
     if (aborted()) { emit({ kind: 'cancelled', reason: 'stopped by user' }); return finish(false, 'stopped by user', true); }
     emit({ kind: 'plan', source: planSource, note: plan.note, steps: plan.steps });
 
@@ -336,7 +342,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
           remainingSteps: cfg.maxSteps - order.length,
           steps: all.map((s) => ({ id: s.id, agent: s.agent, mode: s.mode, status: s.status, goal: s.goal, summary: s.summary })),
         };
-        const dr = { available, maxSteps: cfg.maxSteps, existingIds: order };
+        const dr = { available, maxSteps: cfg.maxSteps, existingIds: order, canRead };
         decision = (await askHead<Decision>(`decide-${round}`, decisionPrompt(digest, cfg, available), (raw) => validateDecision(raw, dr)))
           ?? { action: 'give_up', reason: 'head could not produce a valid decision' };
       }

@@ -11,6 +11,7 @@ export interface Ctx { prompt: string; mode: string; slot: Slot; model?: string;
 export function fake(id: AgentId, handler: (c: Ctx) => Behavior): Adapter {
   return {
     id,
+    meta: { label: id, efforts: ['low', 'high'], canRead: true, strengths: '' },
     detect: async () => [],
     build(slot, o) {
       const b = handler({ prompt: o.prompt, mode: o.mode, slot, model: o.model, effort: o.effort });

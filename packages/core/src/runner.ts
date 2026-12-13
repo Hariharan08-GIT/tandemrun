@@ -95,6 +95,11 @@ export async function runAgent(
       flushLine(buf);
       if (stalled) emit({ type: 'error', message: `stalled: no output for ${opts.stallMs}ms` });
       if (timedOut) emit({ type: 'error', message: `timed out after ${opts.timeoutMs}ms` });
+      // Plain-text agents have no "done" event: exit code 0 is success; a non-zero exit that looks like quota is a rate limit.
+      if (adapter.okOnExit) {
+        if (code === 0) ok = true;
+        else if (/rate.?limit|quota|resource.?exhausted|\b429\b|too many requests|usage limit/i.test(stderr)) rateLimited = true;
+      }
       resolve({
         ok: ok && !timedOut && !stalled && code === 0,
         text: (finalText ?? text).trim(),

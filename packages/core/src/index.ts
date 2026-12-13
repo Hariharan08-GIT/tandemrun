@@ -12,3 +12,5 @@ export * from './benchmarks.ts';
 export * from './presets.ts';
 export * from './calibration.ts';
 export * from './prompts.ts';
+export * from './agentspec.ts';
+export * from './safe.ts';

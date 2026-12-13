@@ -28,10 +28,26 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export interface Config {
   ui: 'cli' | 'web'; head: AgentId; roles: { research: AgentId; build: AgentId; review: AgentId };
   autonomy: 'unattended' | 'approve'; stageTimeoutMin: number; stallMin: number; maxParallel: number; maxRounds: number; maxSteps: number;
+  strengths: Record<AgentId, string>;
+  agents: Record<AgentId, { model: string; effort: string }>;
+  instructions: { global: string; head: string; byAgent: Record<AgentId, string> };
+  useCalibration: boolean;
 }
+export interface SkillScore { score: number; n: number; avgMs: number }
+export interface AgentScores { at: number; model: string; effort: string; skills: Record<string, SkillScore>; errors: number; stale: boolean }
+export interface CalOutcome { agent: AgentId; taskId: string; skill: string; status: 'ok' | 'error'; score: number; durationMs: number; detail: string; slot: string }
+export interface CalProgress { runId: string; mode: 'quick' | 'full'; total: number; done: number; running: { agent: AgentId; taskId: string }[]; outcomes: CalOutcome[]; finished: boolean; cancelled: boolean }
+export interface CalibrationView {
+  scores: Partial<Record<AgentId, AgentScores>>; skills: string[];
+  tasks: { id: string; skill: string; title: string; quick: boolean }[];
+  details: Partial<Record<AgentId, { taskId: string; skill: string; status: string; score: number; durationMs: number; detail: string }[]>>;
+  job: { running: boolean; progress: CalProgress | null; error: string } | null;
+}
+export interface ModelsView { claude: { id: string; label: string }[]; agy: { id: string; label: string }[]; codex: { id: string; label: string }[]; efforts: Record<AgentId, string[]> }
+export interface PresetView { name: string; label: string; description: string; active: boolean }
 export interface SlotInfo { id: string; label: string; busy: boolean; uses: number; cooldownUntil: number; reason: string }
 export interface AgentInfo { agent: AgentId; installed: boolean; slots: SlotInfo[] }
-export interface AppState { config: Config; agents: AgentInfo[]; defaultRepo: string; activeRuns: string[] }
+export interface AppState { config: Config; preset: string | null; agents: AgentInfo[]; defaultRepo: string; activeRuns: string[] }
 export interface RepoInfo { path: string; exists: boolean; isRepo: boolean; hasCommit: boolean; dirty: boolean; branch: string | null; testCmd: string | null; setupCmd: string | null }
 export interface RunRow {
   id: string; task: string; repo: string; branch: string; worktree: string; status: string; ok: number | null;
@@ -56,6 +72,12 @@ export const api = {
   merge: (id: string) => call<{ ok: true; into: string }>('POST', `/api/runs/${id}/merge`, {}),
   discard: (id: string) => call<{ ok: true }>('POST', `/api/runs/${id}/discard`, {}),
   setConfig: (patch: Record<string, unknown>) => call<Config>('PUT', '/api/config', patch),
+  models: () => call<ModelsView>('GET', '/api/models'),
+  presets: () => call<PresetView[]>('GET', '/api/presets'),
+  applyPreset: (name: string) => call<Config>('POST', '/api/presets/apply', { name }),
+  calibration: () => call<CalibrationView>('GET', '/api/calibration'),
+  startCalibration: (mode: 'quick' | 'full', agents?: AgentId[]) => call<{ runId: string }>('POST', '/api/calibration/start', { mode, agents }),
+  cancelCalibration: () => call<{ ok: true }>('POST', '/api/calibration/cancel', {}),
   resetPool: (slot?: string) => call<{ agents: AgentInfo[] }>('POST', '/api/pool/reset', { slot }),
 };
 

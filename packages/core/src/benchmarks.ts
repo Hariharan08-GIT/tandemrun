@@ -181,6 +181,101 @@ const REVIEW_CLEAN_DIFF = `--- a/num.js
 `;
 const REVIEW_PROMPT = (file: string) => `Review the change in ${file} (a unified diff of a small JavaScript change). Do not modify any files. Your reply MUST start with APPROVE or REQUEST_CHANGES on the first line, then explain briefly.`;
 
+
+// ---------------------------------------------------------------- hard: calculator
+const CALC_SPEC = `# calc.js
+Export (CommonJS) evaluate(expr) -> number.
+
+Grammar: numbers (integers or decimals such as 1.5), the operators + - * / ^, parentheses, and spaces anywhere between tokens.
+Precedence, highest first:
+  1. ^   right-associative:            2^3^2 is 2^(3^2) = 512
+  2. unary minus (can repeat):         --3 is 3.  It binds LOWER than ^, so -2^2 is -4 while (-2)^2 is 4.
+                                       The exponent may itself be negative: 2^-1 is 0.5.  It may follow an operator: 2*-3 is -6.
+  3. * and /   left-associative:       8/4/2 is 1
+  4. + and -   left-associative:       3-2-1 is 0
+Errors: throw SyntaxError for malformed input (empty, unbalanced parentheses, a missing operand or operator, two numbers in a row like "2 3",
+any invalid character). Throw RangeError on division by zero.
+`;
+const CALC_REF = `function evaluate(src) {
+  if (typeof src !== 'string') throw new SyntaxError('string required');
+  const toks = []; const re = /\\s*(\\d+(?:\\.\\d+)?|[-+*\\/^()]|\\S)/y; let pos = 0;
+  for (;;) { re.lastIndex = pos; const m = re.exec(src); if (!m) break; toks.push(m[1]); pos = re.lastIndex; }
+  if (src.slice(pos).trim() !== '') throw new SyntaxError('bad input');
+  if (!toks.length) throw new SyntaxError('empty');
+  let i = 0;
+  const peek = () => toks[i];
+  const next = () => toks[i++];
+  function expr() { let v = term(); while (peek() === '+' || peek() === '-') { const o = next(); const r = term(); v = o === '+' ? v + r : v - r; } return v; }
+  function term() { let v = unary(); while (peek() === '*' || peek() === '/') { const o = next(); const r = unary(); if (o === '/') { if (r === 0) throw new RangeError('division by zero'); v = v / r; } else v = v * r; } return v; }
+  function unary() { if (peek() === '-') { next(); return -unary(); } return power(); }
+  function power() { const b = atom(); if (peek() === '^') { next(); return Math.pow(b, unary()); } return b; }
+  function atom() {
+    const t = next();
+    if (t === undefined) throw new SyntaxError('unexpected end');
+    if (t === '(') { const v = expr(); if (next() !== ')') throw new SyntaxError('missing )'); return v; }
+    if (/^\\d/.test(t)) return parseFloat(t);
+    throw new SyntaxError('unexpected ' + t);
+  }
+  const v = expr();
+  if (i < toks.length) throw new SyntaxError('unexpected ' + toks[i]);
+  return v;
+}
+module.exports = { evaluate };`;
+
+// ---------------------------------------------------------------- hard: dates
+const DATES_BUGGY = `// Date helpers. All maths is in UTC.
+//
+// isLeapYear(y): true for years divisible by 4, EXCEPT century years, which must be divisible by 400 (1900 is not a leap year, 2000 is).
+// addMonths(date, n): returns a NEW Date n months later (n may be negative) at the same time of day. If the target month is shorter,
+//   clamp to its last day (Jan 31 + 1 month = Feb 28, or Feb 29 in a leap year). Never mutate the argument.
+// daysBetween(a, b): the number of calendar days from a to b (UTC dates, time of day ignored). Negative if b is before a.
+function isLeapYear(y) { return y % 4 === 0; }
+function addMonths(date, n) { const d = date; d.setUTCMonth(d.getUTCMonth() + n); return d; }
+function daysBetween(a, b) { return Math.floor((b - a) / 86400000); }
+module.exports = { isLeapYear, addMonths, daysBetween };
+`;
+const DATES_FIXED = `function isLeapYear(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+function addMonths(date, n) {
+  const total = date.getUTCFullYear() * 12 + date.getUTCMonth() + n;
+  const y = Math.floor(total / 12), m = ((total % 12) + 12) % 12;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const d = new Date(date.getTime());
+  d.setUTCDate(1); d.setUTCFullYear(y, m, Math.min(date.getUTCDate(), last));
+  return d;
+}
+function daysBetween(a, b) {
+  const u = (x) => Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
+  return Math.round((u(b) - u(a)) / 86400000);
+}
+module.exports = { isLeapYear, addMonths, daysBetween };`;
+
+// ---------------------------------------------------------------- hard: research (override chain)
+const RETRY_FILES = {
+  'README.md': '# http-client\n\nRetries use exponential backoff: the delay doubles on every attempt, up to 10 seconds.\n',
+  'src/config/defaults.js': 'module.exports = { BASE_DELAY_MS: 200, FACTOR: 3, MAX_DELAY_MS: 5000, MAX_RETRIES: 5 };\n',
+  'src/config/prod.js': 'const defaults = require("./defaults");\nmodule.exports = { ...defaults, FACTOR: 2, MAX_DELAY_MS: 3000 };\n',
+  'src/config/index.js': 'const defaults = require("./defaults");\nconst prod = require("./prod");\nmodule.exports = process.env.NODE_ENV === "production" ? prod : defaults;\n',
+  'src/retry.js': 'const cfg = require("./config");\n// attempt is zero-based: the first retry is attempt 0\nfunction delayFor(attempt) {\n  return Math.min(cfg.MAX_DELAY_MS, cfg.BASE_DELAY_MS * cfg.FACTOR ** attempt);\n}\nmodule.exports = { delayFor };\n',
+};
+
+// ---------------------------------------------------------------- hard: subtle review
+const REVIEW_SUBTLE_DIFF = `--- a/stats.js
++++ b/stats.js
+@@ -1,3 +1,8 @@
+ function sum(xs) { return xs.reduce((a, b) => a + b, 0); }
++function median(xs) {
++  const s = xs.sort();
++  const mid = Math.floor(s.length / 2);
++  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
++}
+--- a/stats.test.js
++++ b/stats.test.js
+@@ -2,1 +2,3 @@
+ assert.strictEqual(sum([1, 2, 3]), 6);
++assert.strictEqual(median([3, 1, 2]), 2);
++assert.strictEqual(median([4, 1, 3, 2]), 2.5);
+`;
+
 export const BENCHMARKS: BenchTask[] = [
   {
     id: 'code-roman', skill: 'code', title: 'Implement Roman numerals from a spec', mode: 'write', quick: true,
@@ -279,6 +374,76 @@ t('empty', () => { const r = p([], 1, 2); assert.deepStrictEqual(r.items, []); a
     id: 'review-clean', skill: 'review', title: 'Approve a correct change (no false alarms)', mode: 'read', quick: false,
     files: { 'change.diff': REVIEW_CLEAN_DIFF }, prompt: REVIEW_PROMPT('change.diff'),
     score: async ({ answer }) => ({ score: /^\s*APPROVE\b/i.test(answer) ? 1 : 0, detail: /^\s*APPROVE\b/i.test(answer) ? 'approved ✓' : 'rejected a correct change ✗' }),
+  },
+  {
+    id: 'code-calc', skill: 'code', title: 'Write an expression evaluator (precedence traps)', mode: 'write', quick: false,
+    files: { 'SPEC.md': CALC_SPEC, 'calc.js': "module.exports = { evaluate() { throw new Error('not implemented'); } };\n" },
+    prompt: 'Implement calc.js exactly as described in SPEC.md. Pay close attention to precedence and associativity, and to every error case.',
+    reference: { 'calc.js': CALC_REF },
+    score: ({ dir }) => hidden(dir, check(`
+const { evaluate: e } = require('./calc');
+t('1+2*3', () => assert.strictEqual(e('1+2*3'), 7));
+t('(1+2)*3', () => assert.strictEqual(e('(1+2)*3'), 9));
+t('2^3^2 right assoc', () => assert.strictEqual(e('2^3^2'), 512));
+t('-2^2 = -4', () => assert.strictEqual(e('-2^2'), -4));
+t('(-2)^2 = 4', () => assert.strictEqual(e('(-2)^2'), 4));
+t('10/4', () => assert.strictEqual(e('10/4'), 2.5));
+t('2*-3', () => assert.strictEqual(e('2*-3'), -6));
+t('--3', () => assert.strictEqual(e('--3'), 3));
+t('2^-1', () => assert.strictEqual(e('2^-1'), 0.5));
+t('spaces', () => assert.strictEqual(e('  1 +  1 '), 2));
+t('decimals', () => assert.strictEqual(e('1.5*2'), 3));
+t('3-2-1 left assoc', () => assert.strictEqual(e('3-2-1'), 0));
+t('8/4/2 left assoc', () => assert.strictEqual(e('8/4/2'), 1));
+t('1/0 RangeError', () => throwsType(() => e('1/0'), RangeError));
+t('(1+2 SyntaxError', () => throwsType(() => e('(1+2'), SyntaxError));
+t('1+ SyntaxError', () => throwsType(() => e('1+'), SyntaxError));
+t('empty SyntaxError', () => throwsType(() => e(''), SyntaxError));
+t('"2 3" SyntaxError', () => throwsType(() => e('2 3'), SyntaxError));
+t('1+a SyntaxError', () => throwsType(() => e('1+a'), SyntaxError));`)),
+  },
+  {
+    id: 'bugfix-dates', skill: 'bugfix', title: 'Fix date maths bugs (leap years, month clamping, DST)', mode: 'write', quick: false,
+    files: {
+      'dates.js': DATES_BUGGY,
+      'dates.test.js': "const assert = require('node:assert'); const { isLeapYear } = require('./dates');\nassert.strictEqual(isLeapYear(1900), false);\nconsole.log('ok');\n",
+    },
+    prompt: 'dates.test.js fails. The comments at the top of dates.js are the specification. Fix every bug in dates.js (there are several, in different functions). Do not edit the test.',
+    reference: { 'dates.js': DATES_FIXED },
+    score: ({ dir }) => hidden(dir, check(`
+const { isLeapYear: L, addMonths: A, daysBetween: D } = require('./dates');
+const iso = (d) => d.toISOString();
+t('1900 not leap', () => assert.strictEqual(L(1900), false));
+t('2000 leap', () => assert.strictEqual(L(2000), true));
+t('2024 leap / 2023 not', () => { assert.strictEqual(L(2024), true); assert.strictEqual(L(2023), false); });
+t('Jan 31 + 1 (leap) -> Feb 29', () => assert.strictEqual(iso(A(new Date('2024-01-31T10:00:00Z'), 1)), '2024-02-29T10:00:00.000Z'));
+t('Jan 31 + 1 -> Feb 28', () => assert.strictEqual(iso(A(new Date('2023-01-31T10:00:00Z'), 1)), '2023-02-28T10:00:00.000Z'));
+t('Mar 31 - 1 -> Feb 29', () => assert.strictEqual(iso(A(new Date('2024-03-31T00:00:00Z'), -1)), '2024-02-29T00:00:00.000Z'));
+t('Nov 15 + 3 crosses year', () => assert.strictEqual(iso(A(new Date('2024-11-15T00:00:00Z'), 3)), '2025-02-15T00:00:00.000Z'));
+t('addMonths does not mutate', () => { const d = new Date('2024-01-31T00:00:00Z'); const before = d.getTime(); A(d, 1); assert.strictEqual(d.getTime(), before); });
+t('daysBetween ignores time of day', () => assert.strictEqual(D(new Date('2024-01-01T23:00:00Z'), new Date('2024-01-02T01:00:00Z')), 1));
+t('daysBetween negative', () => assert.strictEqual(D(new Date('2024-01-05T00:00:00Z'), new Date('2024-01-02T12:00:00Z')), -3));
+t('daysBetween across a leap day', () => assert.strictEqual(D(new Date('2024-02-28T00:00:00Z'), new Date('2024-03-01T00:00:00Z')), 2));`)),
+  },
+  {
+    id: 'research-retry', skill: 'research', title: 'Compute a real value through a config override chain', mode: 'read', quick: false,
+    files: RETRY_FILES,
+    prompt: 'Answer from the code, not the docs. When NODE_ENV is "production", how many milliseconds is the delay for the 5th retry (attempt index 4, zero-based)? Show the arithmetic briefly and state the final number. Do not modify any files.',
+    score: async ({ answer }) => {
+      if (has(answer, /\b3000\b|\b3,000\b/)) return { score: 1, detail: 'final value 3000 ✓ (capped)' };
+      if (has(answer, /\b3200\b|\b3,200\b/)) return { score: 0.3, detail: 'computed 3200 but missed the 3000 cap' };
+      return { score: 0, detail: has(answer, /\b5000\b|\b16200\b/) ? 'used the non-production config' : 'wrong value' };
+    },
+  },
+  {
+    id: 'review-subtle', skill: 'review', title: 'Catch a subtle sort bug that the tests miss', mode: 'read', quick: false,
+    files: { 'change.diff': REVIEW_SUBTLE_DIFF }, prompt: REVIEW_PROMPT('change.diff'),
+    score: async ({ answer }) => {
+      const verdict = /^\s*REQUEST_CHANGES\b/i.test(answer) ? 0.3 : 0;
+      const sort = has(answer, /comparator|lexicograph|alphabetic|string (sort|compar)|numeric(ally)? sort|\ba\s*-\s*b\b|default sort/i) ? 0.5 : 0;
+      const mutate = has(answer, /mutat|in[- ]place|modifies? (the )?(input|original|array)|side effect/i) ? 0.2 : 0;
+      return { score: verdict + sort + mutate, detail: `${verdict ? 'verdict ✓' : 'verdict ✗'}, ${sort ? 'sort bug ✓' : 'sort bug ✗'}, ${mutate ? 'mutation ✓' : 'mutation ✗'}` };
+    },
   },
 ];
 

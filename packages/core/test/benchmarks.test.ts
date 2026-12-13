@@ -55,3 +55,18 @@ test('benchmark scoring: a solution that crashes scores 0 with a reason, never t
   const r = await b.score({ dir: fresh({ ...b.files, 'roman.js': 'throw new Error("boom")' }), answer: '' });
   assert.equal(r.score, 0);
 });
+
+test('hard benchmarks: only in the full set; research-retry and review-subtle scoring', async () => {
+  const quick = new Set(benchmarksFor('quick').map((b) => b.id));
+  for (const id of ['code-calc', 'bugfix-dates', 'research-retry', 'review-subtle']) assert.ok(!quick.has(id) && benchmarksFor('full').some((b) => b.id === id), id);
+  const retry = BENCHMARKS.find((b) => b.id === 'research-retry')!;
+  const r = (answer: string) => retry.score({ dir: '', answer });
+  assert.equal((await r('200 * 2^4 = 3200, capped at 3000, so 3000 ms.')).score, 1);
+  assert.equal((await r('200 * 2^4 = 3200 ms.')).score, 0.3);
+  assert.equal((await r('3^4*200 = 16200, capped to 5000')).score, 0);
+  const sub = BENCHMARKS.find((b) => b.id === 'review-subtle')!;
+  const q = (answer: string) => sub.score({ dir: '', answer });
+  assert.equal((await q('REQUEST_CHANGES\nsort() without a comparator sorts lexicographically, and it mutates the input.')).score, 1);
+  assert.equal((await q('REQUEST_CHANGES\nsort() sorts as strings: use (a, b) => a - b')).score, 0.8);
+  assert.equal((await q('APPROVE\nlooks fine')).score, 0);
+});

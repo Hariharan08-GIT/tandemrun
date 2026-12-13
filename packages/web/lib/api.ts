@@ -33,7 +33,7 @@ export interface Config {
   instructions: { global: string; head: string; byAgent: Record<AgentId, string> };
   useCalibration: boolean;
 }
-export interface SkillScore { score: number; n: number; avgMs: number }
+export interface SkillScore { score: number; n: number; avgMs: number; samples: number }
 export interface AgentScores { at: number; model: string; effort: string; skills: Record<string, SkillScore>; errors: number; stale: boolean }
 export interface CalOutcome { agent: AgentId; taskId: string; skill: string; status: 'ok' | 'error'; score: number; durationMs: number; detail: string; slot: string }
 export interface CalProgress { runId: string; mode: 'quick' | 'full'; total: number; done: number; running: { agent: AgentId; taskId: string }[]; outcomes: CalOutcome[]; finished: boolean; cancelled: boolean }

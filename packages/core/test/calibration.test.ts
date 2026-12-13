@@ -59,12 +59,26 @@ test('calibration: records the model/effort measured, and flags scores stale whe
   assert.equal(store.getScores({ claude: { model: 'opus', effort: 'low' } }).claude!.stale, true);
 });
 
-test('calibration: latest result per task wins (re-running replaces old numbers)', async () => {
+test('calibration: recent results are averaged (up to 3) so one bad run cannot swing a score', async () => {
   const store = new Store(':memory:');
   const run = (fn: (c: Ctx) => any) => runCalibration(cfg(), { mode: 'quick', agents: ['claude'] }, { store, slots: { claude: [slot('claude:1')] },
     adapters: { claude: fake('claude', fn), agy: fake('agy', () => ({})), codex: fake('codex', () => ({})) } });
-  await run(weak); assert.equal(store.getScores().claude!.skills.code!.score, 0);
-  await run(perfect); assert.equal(store.getScores().claude!.skills.code!.score, 1);
+  await run(perfect); await run(perfect); await run(weak);                 // two good runs, then one bad one
+  const s = store.getScores().claude!.skills.code!;
+  assert.ok(Math.abs(s.score - 2 / 3) < 1e-9, `mean of 1,1,0 (got ${s.score})`);
+  assert.equal(s.samples, 3);
+  await run(perfect);                                                     // window is now: bad, good, good... newest three = good, bad, good
+  assert.ok(Math.abs(store.getScores().claude!.skills.code!.score - 2 / 3) < 1e-9);
+  await run(perfect); await run(perfect);                                 // the bad run finally ages out of the window of 3
+  assert.equal(store.getScores().claude!.skills.code!.score, 1);
+});
+
+test('calibration: only results measured with the same model/effort are averaged together', async () => {
+  const store = new Store(':memory:');
+  const go = (model: string, fn: (c: Ctx) => any) => { const c = cfg(); c.agents.claude = { model, effort: '' };
+    return runCalibration(c, { mode: 'quick', agents: ['claude'] }, { store, slots: { claude: [slot('claude:1')] }, adapters: { claude: fake('claude', fn), agy: fake('agy', () => ({})), codex: fake('codex', () => ({})) } }); };
+  await go('small', weak); await go('big', perfect);
+  assert.equal(store.getScores().claude!.skills.code!.score, 1, 'the weak small-model run is not mixed into the big-model score');
 });
 
 test('calibration: aborting stops further tasks and kills the running agent', async () => {

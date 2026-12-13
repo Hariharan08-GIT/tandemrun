@@ -72,9 +72,9 @@ test('loadConfig: an old config file without the new keys still loads with defau
 });
 
 const scores = (claudeReview: number, agyCode: number, codexResearch: number) => ({
-  claude: { at: 1, model: '', effort: '', stale: false, errors: 0, skills: { review: { score: claudeReview, n: 2, avgMs: 9000 }, research: { score: 0.6, n: 2, avgMs: 9000 } } },
-  agy: { at: 1, model: '', effort: '', stale: false, errors: 0, skills: { code: { score: agyCode, n: 1, avgMs: 30000 }, bugfix: { score: agyCode, n: 1, avgMs: 30000 }, review: { score: 0.2, n: 1, avgMs: 1 } } },
-  codex: { at: 1, model: '', effort: '', stale: false, errors: 0, skills: { research: { score: codexResearch, n: 2, avgMs: 20000 }, code: { score: 0.1, n: 1, avgMs: 1 } } },
+  claude: { at: 1, model: '', effort: '', stale: false, errors: 0, skills: { review: { score: claudeReview, n: 2, avgMs: 9000, samples: 1 }, research: { score: 0.6, n: 2, avgMs: 9000, samples: 1 } } },
+  agy: { at: 1, model: '', effort: '', stale: false, errors: 0, skills: { code: { score: agyCode, n: 1, avgMs: 30000, samples: 1 }, bugfix: { score: agyCode, n: 1, avgMs: 30000, samples: 1 }, review: { score: 0.2, n: 1, avgMs: 1, samples: 1 } } },
+  codex: { at: 1, model: '', effort: '', stale: false, errors: 0, skills: { research: { score: codexResearch, n: 2, avgMs: 20000, samples: 1 }, code: { score: 0.1, n: 1, avgMs: 1, samples: 1 } } },
 });
 
 test('bestAgent / fallbackPlan follow measured scores when two or more agents were measured', () => {
@@ -85,7 +85,7 @@ test('bestAgent / fallbackPlan follow measured scores when two or more agents we
   assert.equal(bestAgent('build', c, avail, s), 'agy');
   assert.equal(bestAgent('review', c, avail, s), 'claude');
   // reality differs from the stereotype: claude codes better than agy here
-  const s2 = { ...scores(0.9, 0.3, 0.9), claude: { ...scores(0.9, 0.3, 0.9).claude, skills: { code: { score: 0.99, n: 1, avgMs: 1 }, review: { score: 0.9, n: 1, avgMs: 1 } } } };
+  const s2 = { ...scores(0.9, 0.3, 0.9), claude: { ...scores(0.9, 0.3, 0.9).claude, skills: { code: { score: 0.99, n: 1, avgMs: 1, samples: 1 }, review: { score: 0.9, n: 1, avgMs: 1, samples: 1 } } } };
   assert.equal(bestAgent('build', c, avail, s2), 'claude');
   const plan = fallbackPlan('t', c, avail, s2);
   assert.equal(plan.steps[1]!.agent, 'claude');

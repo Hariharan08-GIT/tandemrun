@@ -26,7 +26,7 @@ export interface CalibrationRow {
   runId: string; at: number; agent: string; slot: string; taskId: string; skill: string;
   status: 'ok' | 'error'; score: number; durationMs: number; tokens: number; model: string; effort: string; detail: string;
 }
-export interface SkillScore { score: number; n: number; avgMs: number }
+export interface SkillScore { score: number; /** tasks measured for this skill */ n: number; avgMs: number; /** individual results averaged in (more = steadier) */ samples: number }
 export interface AgentScores {
   at: number; model: string; effort: string;
   skills: Record<string, SkillScore>;
@@ -137,17 +137,27 @@ export class Store {
     this.db.prepare(`INSERT INTO calibration(run_id,at,agent,slot,task_id,skill,status,score,duration_ms,tokens,model,effort,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(r.runId, r.at, r.agent, r.slot, r.taskId, r.skill, r.status, r.score, r.durationMs, r.tokens, r.model, r.effort, r.detail);
   }
-  /** Latest result per (agent, task), rolled up per agent and skill. */
+  /**
+   * Scores per agent and skill. Agents are noisy, so each task's score is the mean of its most recent
+   * results (up to 3) that were measured with the same model/effort as the latest one; a single bad
+   * (or lucky) run cannot swing routing on its own.
+   */
   getScores(current: Record<string, { model: string; effort: string }> = {}): Record<string, AgentScores> {
-    const rows = this.db.prepare(`SELECT run_id AS runId, at, agent, slot, task_id AS taskId, skill, status, score, duration_ms AS durationMs, tokens, model, effort, detail
-      FROM calibration WHERE id IN (SELECT MAX(id) FROM calibration GROUP BY agent, task_id)`).all() as unknown as CalibrationRow[];
+    const rows = this.db.prepare(`SELECT id, run_id AS runId, at, agent, slot, task_id AS taskId, skill, status, score, duration_ms AS durationMs, tokens, model, effort, detail
+      FROM calibration ORDER BY id DESC`).all() as unknown as (CalibrationRow & { id: number })[];
+    const byTask = new Map<string, (CalibrationRow & { id: number })[]>();
+    for (const r of rows) { const k = r.agent + '\u0000' + r.taskId; (byTask.get(k) ?? byTask.set(k, []).get(k)!).push(r); }
     const out: Record<string, AgentScores> = {};
-    for (const r of rows) {
-      const a = (out[r.agent] ??= { at: 0, model: r.model, effort: r.effort, skills: {}, errors: 0, stale: false });
-      if (r.at >= a.at) { a.at = r.at; a.model = r.model; a.effort = r.effort; }
-      if (r.status !== 'ok') { a.errors++; continue; }
-      const k = (a.skills[r.skill] ??= { score: 0, n: 0, avgMs: 0 });
-      k.score += r.score; k.avgMs += r.durationMs; k.n++;
+    for (const list of byTask.values()) {
+      const latest = list[0]!;
+      const a = (out[latest.agent] ??= { at: 0, model: latest.model, effort: latest.effort, skills: {}, errors: 0, stale: false });
+      if (latest.at >= a.at) { a.at = latest.at; a.model = latest.model; a.effort = latest.effort; }
+      if (latest.status !== 'ok') { a.errors++; continue; }
+      const same = list.filter((r) => r.status === 'ok' && r.model === latest.model && r.effort === latest.effort).slice(0, 3);
+      const k = (a.skills[latest.skill] ??= { score: 0, n: 0, avgMs: 0, samples: 0 });
+      k.score += same.reduce((x, r) => x + r.score, 0) / same.length;
+      k.avgMs += same.reduce((x, r) => x + r.durationMs, 0) / same.length;
+      k.n++; k.samples += same.length;
     }
     for (const [agent, a] of Object.entries(out)) {
       for (const k of Object.values(a.skills)) { k.score = k.score / k.n; k.avgMs = Math.round(k.avgMs / k.n); }

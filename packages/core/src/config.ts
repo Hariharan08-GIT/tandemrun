@@ -15,8 +15,18 @@ export interface FoundryConfig {
   roles: { research: AgentId; build: AgentId; review: AgentId };
   /** unattended = run without asking (always inside worktree + sandbox). approve = ask first. */
   autonomy: Autonomy;
-  /** Hard per-stage wall-clock limit, minutes. */
+  /** Hard per-step wall-clock limit, minutes. */
   stageTimeoutMin: number;
+  /** Kill an agent that produces no output for this many minutes. */
+  stallMin: number;
+  /** Max read-only steps running at once (writers always run alone). */
+  maxParallel: number;
+  /** How many times the head may add steps after seeing results. */
+  maxRounds: number;
+  /** Hard cap on steps in a run, including head-added ones. */
+  maxSteps: number;
+  /** What the head is told each agent is good at. Phase 3 replaces these with measured scores. */
+  strengths: Record<AgentId, string>;
 }
 
 export const DEFAULTS: FoundryConfig = {
@@ -25,6 +35,15 @@ export const DEFAULTS: FoundryConfig = {
   roles: { research: 'codex', build: 'agy', review: 'claude' },
   autonomy: 'unattended',
   stageTimeoutMin: 15,
+  stallMin: 5,
+  maxParallel: 3,
+  maxRounds: 2,
+  maxSteps: 10,
+  strengths: {
+    codex: 'research, reading code, web search, analysis, comparing options. Weak at writing code.',
+    agy: 'writing and fixing code, implementing features, writing tests. Weak at visual/frontend design.',
+    claude: 'planning, review, frontend/UI design, tricky debugging; strong at everything.',
+  },
 };
 
 export function configDir(): string {
@@ -38,8 +57,8 @@ const configPath = () => join(configDir(), 'config.json');
 export function loadConfig(): FoundryConfig {
   try {
     const raw = JSON.parse(readFileSync(configPath(), 'utf8'));
-    return { ...DEFAULTS, ...raw, roles: { ...DEFAULTS.roles, ...(raw.roles ?? {}) } };
-  } catch { return { ...DEFAULTS, roles: { ...DEFAULTS.roles } }; }
+    return { ...DEFAULTS, ...raw, roles: { ...DEFAULTS.roles, ...(raw.roles ?? {}) }, strengths: { ...DEFAULTS.strengths, ...(raw.strengths ?? {}) } };
+  } catch { return { ...DEFAULTS, roles: { ...DEFAULTS.roles }, strengths: { ...DEFAULTS.strengths } }; }
 }
 
 export function saveConfig(c: FoundryConfig): void {

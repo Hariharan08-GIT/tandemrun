@@ -6,3 +6,4 @@ export * from './worktree.ts';
 export * from './pipeline.ts';
 export * from './store.ts';
 export * from './pool.ts';
+export * from './plan.ts';

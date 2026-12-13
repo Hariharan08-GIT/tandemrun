@@ -3,31 +3,47 @@
 One head agent coordinating many coding agents (Claude Code, AGY, Codex) from a single prompt.
 Interface is your choice and switchable any time: **terminal or browser** (`foundry ui cli|web`).
 
-## Status: Phase 1 complete (head agent engine, terminal only)
+## Status: Phase 2 complete (browser UI + terminal, switchable)
 
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Adapters, normalized events, worktrees, scripted pipeline, CLI | done |
-| 1 | Head agent loop, watcher, quota pool + cooldowns, SQLite state | **done** |
-| 2 | Browser UI (Next.js): Home / Run / Result | next |
-| 3 | Advanced settings, calibration/benchmarks | planned |
-| 4 | Polish for other users: auto-detect, docs, macOS, plugin format | planned |
+| 1 | Head agent loop, watcher, quota pool + cooldowns, SQLite state | done |
+| 2 | Local daemon + Next.js browser UI (Home / Run / Result / Advanced) | **done** |
+| 3 | Full customization (per-role models, prompts, strengths), calibration/benchmarks | next |
+| 4 | Polish for other users: onboarding, docs, macOS, plugin format | planned |
 
 ## Try it
 
 ```bash
 npm install
 npm run foundry -- agents                 # detect agents + AGY account slots
-npm run foundry -- run "add X" --test "npm test"   # inside any git repo with >=1 commit
+npm run foundry -- run "add X"            # inside any git repo with >=1 commit; tests are auto-detected
 npm run foundry -- runs                   # history        |  foundry show <id>: steps + timeline
 npm run foundry -- pool                   # slot health    |  foundry pool reset [slot]
 npm run foundry -- config autonomy approve   # ask before each run's plan executes
-npm run foundry -- ui web                 # switch interface (browser mode arrives in Phase 2)
-npm test                                  # 36 tests, no real agents needed
+npm run foundry -- web                    # browser interface (first run builds it, ~30s); opens http://localhost:4318
+npm run foundry -- ui web|cli             # choose what plain `foundry` starts (switch any time)
+npm test                                  # 59 tests, no real agents needed
 ```
 
 A run creates `foundry/<id>` as a git worktree with **one commit per write step**; your checkout is never
 touched. Review with `git diff <base> <branch>`, merge with `git merge <branch>`.
+
+## Two interfaces, one engine
+
+- **Terminal** (`foundry`, `foundry run "<task>"`): prompt, live progress, plan approval via y/N. Type `:web` at the prompt to jump to the browser.
+- **Browser** (`foundry web`): one prompt box. Live run screen with a lane per agent, a plain-English status line, Stop, plan approval,
+  then a result card with the diff and **Merge changes** / **Discard**. If the folder isn't a git project the UI offers to set it up.
+  *Advanced* has the interface switch, autonomy (just run / ask me first), head + roles, limits, and per-account health with Retry.
+- Both share one SQLite database, so a run started in the terminal shows up live in the browser (and vice versa); stop/approve only
+  work from the process that owns the run.
+- Layout: `packages/daemon` (dependency-free HTTP API + SSE, 127.0.0.1:4317) and `packages/web` (Next.js, 127.0.0.1:4318).
+  `foundry web` builds the UI on first run and rebuilds it when its sources change.
+
+**Browser safety.** The daemon binds to localhost only and rejects unexpected `Host` headers (DNS rebinding), unknown `Origin`s
+(CSRF) and non-JSON mutations. Tests are auto-detected and run by the kernel; the head never supplies commands. Merging refuses if
+tracked files have uncommitted changes, and git itself refuses if an untracked file would be overwritten.
 
 ## How a run works
 
@@ -58,5 +74,10 @@ touched. Review with `git diff <base> <branch>`, merge with `git merge <branch>`
 - A slot runs one job at a time, so two parallel steps assigned to the same single-slot agent (e.g. Claude) queue.
 - The head tends to plan small tasks sequentially; parallelism appears when the task has independent research/review parts.
 - Runs are not resumable: an interrupted run is marked `interrupted` and keeps its branch/commits.
+- Strengths and prompts are not editable in the UI yet (Phase 3).
 - Strengths shown to the head are static defaults (Phase 3: measured calibration).
+- Fixed local ports (4317 API, 4318 UI); a second `foundry web` reuses the running instance instead of starting another.
+- Closing `foundry web` stops runs it owns (they're marked `interrupted`; branches are kept). Run it in tmux for long jobs.
+- Dependencies: if the project has a lockfile and no `node_modules`, the worktree gets one `npm ci`/`pnpm install` before planning.
+  Other ecosystems (venv, etc.) are not set up automatically yet.
 - Linux only so far; type-stripping needs Node >= 24. `node:sqlite` is used (no native deps).

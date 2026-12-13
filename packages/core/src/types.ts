@@ -17,6 +17,8 @@ export interface RunOpts {
   cwd: string;
   mode: AccessMode;
   model?: string;
+  /** Reasoning effort (agent-specific scale). Empty/undefined = the CLI's default. */
+  effort?: string;
   /** Hard wall-clock limit enforced by the kernel, in ms. */
   timeoutMs: number;
   /** Kill the agent if it produces no output at all for this long. 0/undefined = off. */

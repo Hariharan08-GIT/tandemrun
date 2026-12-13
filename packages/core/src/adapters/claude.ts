@@ -1,5 +1,5 @@
 import type { Adapter, AgentEvent } from '../types.ts';
-import { tryJson, which, RATE_LIMIT_RE } from '../util.ts';
+import { RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
 
 const READ_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch';
 const WRITE_TOOLS = 'Read,Grep,Glob,Edit,Write,NotebookEdit';
@@ -15,7 +15,9 @@ export const claude: Adapter = {
       '--allowedTools', o.mode === 'write' ? WRITE_TOOLS : READ_TOOLS];
     // Unlisted tools are denied in non-interactive mode, so 'read' can never edit.
     if (o.mode === 'write') args.push('--permission-mode', 'acceptEdits');
-    if (o.model) args.push('--model', o.model);
+    const model = safeArg(o.model), effort = safeArg(o.effort);
+    if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     return { cmd: cmd!, args, stdin: o.prompt };
   },
   parse(line) {

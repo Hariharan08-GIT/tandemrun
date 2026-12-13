@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { adapters as realAdapters } from './adapters/index.ts';
 import { dataDir, type FoundryConfig } from './config.ts';
 import {
-  decisionPrompt, extractJson, fallbackPlan, planPrompt, repairPrompt, validateDecision, validatePlan,
+  decisionPrompt, extractJson, fallbackPlan, houseRules, planPrompt, repairPrompt, validateDecision, validatePlan,
   type Decision, type Digest, type Plan, type PlanStep,
 } from './plan.ts';
 import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
@@ -131,7 +131,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
       let result: RunResult;
       try {
         result = await runAgent(adaptersMap[agent], lease.slot, {
-          prompt, cwd: wt.path, mode, tag: id, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
+          prompt, cwd: wt.path, mode, tag: id, model: cfg.agents[agent].model || undefined, effort: cfg.agents[agent].effort || undefined, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
           onActivity: () => { lastActivity = Date.now(); },
         });
       } finally { clearInterval(hb); }
@@ -179,6 +179,7 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
         ? 'Do NOT modify any files. Inspect, research or review only.'
         : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.',
       `OVERALL TASK: ${opts.task}`,
+      houseRules(cfg, false, def.agent).trim(),
       `YOUR GOAL: ${def.goal}`,
       ctx && `CONTEXT FROM EARLIER STEPS:\n${ctx}`,
       def.mode === 'read' && sawWrite
@@ -286,8 +287,9 @@ export async function runTask(cfg: FoundryConfig, opts: RunOptions, deps: Engine
     // ---- 1. plan
     emit({ kind: 'planning', head });
     const rules = { available, maxSteps: cfg.maxSteps };
-    let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt)), (raw) => validatePlan(raw, rules));
-    if (!plan) { plan = fallbackPlan(opts.task, cfg, available); planSource = 'fallback'; }
+    const scores = cfg.useCalibration ? store.getScores(cfg.agents) : undefined;
+    let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt), scores), (raw) => validatePlan(raw, rules));
+    if (!plan) { plan = fallbackPlan(opts.task, cfg, available, scores); planSource = 'fallback'; }
     if (aborted()) { emit({ kind: 'cancelled', reason: 'stopped by user' }); return finish(false, 'stopped by user', true); }
     emit({ kind: 'plan', source: planSource, note: plan.note, steps: plan.steps });
 

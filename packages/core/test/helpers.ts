@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Adapter, AgentId, Slot } from '../src/index.ts';
 
 export interface Behavior { reply?: string; delay?: number; writes?: [string, string]; quota?: boolean; hang?: boolean; fail?: boolean }
-export interface Ctx { prompt: string; mode: string; slot: Slot }
+export interface Ctx { prompt: string; mode: string; slot: Slot; model?: string; effort?: string }
 
 /** A scriptable fake agent: the handler decides, per call, what the process does. */
 export function fake(id: AgentId, handler: (c: Ctx) => Behavior): Adapter {
@@ -13,7 +13,7 @@ export function fake(id: AgentId, handler: (c: Ctx) => Behavior): Adapter {
     id,
     detect: async () => [],
     build(slot, o) {
-      const b = handler({ prompt: o.prompt, mode: o.mode, slot });
+      const b = handler({ prompt: o.prompt, mode: o.mode, slot, model: o.model, effort: o.effort });
       const js = `
         const b = JSON.parse(process.argv[1]); const fs = require('fs');
         (async () => {

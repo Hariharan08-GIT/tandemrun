@@ -22,6 +22,19 @@ export interface StepRow {
   runId: string; id: string; round: number; agent: string; slot: string | null; mode: string;
   goal: string; status: string; summary: string; startedAt: number | null; endedAt: number | null;
 }
+export interface CalibrationRow {
+  runId: string; at: number; agent: string; slot: string; taskId: string; skill: string;
+  status: 'ok' | 'error'; score: number; durationMs: number; tokens: number; model: string; effort: string; detail: string;
+}
+export interface SkillScore { score: number; n: number; avgMs: number }
+export interface AgentScores {
+  at: number; model: string; effort: string;
+  skills: Record<string, SkillScore>;
+  /** Tasks whose latest attempt errored (quota, login, crash) and so have no score. */
+  errors: number;
+  /** True when the agent's configured model/effort no longer matches what was measured. */
+  stale: boolean;
+}
 export interface EventRow { t: number; kind: string; data: any }
 
 const SCHEMA = `
@@ -34,6 +47,9 @@ CREATE TABLE IF NOT EXISTS steps(
 CREATE TABLE IF NOT EXISTS events(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, t INTEGER, kind TEXT, data TEXT);
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id, seq);
+CREATE TABLE IF NOT EXISTS calibration(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, at INTEGER, agent TEXT, slot TEXT, task_id TEXT, skill TEXT,
+  status TEXT, score REAL, duration_ms INTEGER, tokens INTEGER, model TEXT, effort TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS slots(
   slot_id TEXT PRIMARY KEY, cooldown_until INTEGER, fails INTEGER, reason TEXT, last_used INTEGER, uses INTEGER);
 `;
@@ -114,6 +130,35 @@ export class Store {
   listEvents(runId: string, afterSeq = 0): (EventRow & { seq: number })[] {
     return (this.db.prepare(`SELECT seq,t,kind,data FROM events WHERE run_id=? AND seq>? ORDER BY seq`).all(runId, afterSeq) as any[])
       .map((r) => ({ seq: r.seq, t: r.t, kind: r.kind, data: JSON.parse(r.data) }));
+  }
+
+  // ---- calibration results
+  addCalibration(r: CalibrationRow) {
+    this.db.prepare(`INSERT INTO calibration(run_id,at,agent,slot,task_id,skill,status,score,duration_ms,tokens,model,effort,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(r.runId, r.at, r.agent, r.slot, r.taskId, r.skill, r.status, r.score, r.durationMs, r.tokens, r.model, r.effort, r.detail);
+  }
+  /** Latest result per (agent, task), rolled up per agent and skill. */
+  getScores(current: Record<string, { model: string; effort: string }> = {}): Record<string, AgentScores> {
+    const rows = this.db.prepare(`SELECT run_id AS runId, at, agent, slot, task_id AS taskId, skill, status, score, duration_ms AS durationMs, tokens, model, effort, detail
+      FROM calibration WHERE id IN (SELECT MAX(id) FROM calibration GROUP BY agent, task_id)`).all() as unknown as CalibrationRow[];
+    const out: Record<string, AgentScores> = {};
+    for (const r of rows) {
+      const a = (out[r.agent] ??= { at: 0, model: r.model, effort: r.effort, skills: {}, errors: 0, stale: false });
+      if (r.at >= a.at) { a.at = r.at; a.model = r.model; a.effort = r.effort; }
+      if (r.status !== 'ok') { a.errors++; continue; }
+      const k = (a.skills[r.skill] ??= { score: 0, n: 0, avgMs: 0 });
+      k.score += r.score; k.avgMs += r.durationMs; k.n++;
+    }
+    for (const [agent, a] of Object.entries(out)) {
+      for (const k of Object.values(a.skills)) { k.score = k.score / k.n; k.avgMs = Math.round(k.avgMs / k.n); }
+      const cur = current[agent];
+      a.stale = !!cur && (cur.model !== a.model || cur.effort !== a.effort);
+    }
+    return out;
+  }
+  calibrationDetails(agent: string): CalibrationRow[] {
+    return this.db.prepare(`SELECT run_id AS runId, at, agent, slot, task_id AS taskId, skill, status, score, duration_ms AS durationMs, tokens, model, effort, detail
+      FROM calibration WHERE id IN (SELECT MAX(id) FROM calibration WHERE agent=? GROUP BY task_id) ORDER BY task_id`).all(agent) as unknown as CalibrationRow[];
   }
 
   // ---- slot health (persists across runs so a cooling account stays cooling)

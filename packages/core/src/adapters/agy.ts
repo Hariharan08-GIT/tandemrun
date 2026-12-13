@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Adapter, AgentEvent, Slot } from '../types.ts';
-import { AUTH_RE, RATE_LIMIT_RE, tryJson, which } from '../util.ts';
+import { AUTH_RE, RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
 
 const POOL_DIR = join(homedir(), '.gemini-accounts');
 
@@ -34,7 +34,9 @@ export const agy: Adapter = {
     // Never rely on agy's default "always-proceed": force an explicit mode + sandbox.
     const args = [...pre, '--sandbox', '--mode', o.mode === 'write' ? 'accept-edits' : 'plan',
       '--output-format', 'stream-json'];
-    if (o.model) args.push('--model', o.model);
+    const model = safeArg(o.model), effort = safeArg(o.effort);
+    if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
     args.push('-p', o.prompt);
     return { cmd: cmd!, args, stdin: null };
   },

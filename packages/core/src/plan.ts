@@ -1,5 +1,6 @@
 import type { AccessMode, AgentId } from './types.ts';
 import type { FoundryConfig } from './config.ts';
+import type { AgentScores } from './store.ts';
 
 export interface PlanStep {
   id: string;
@@ -87,27 +88,55 @@ export function validateDecision(raw: unknown, r: Rules): Validated<Decision> | 
   return { ok: false, error: 'action must be "done", "add_steps" or "give_up"' };
 }
 
+export type Scores = Record<string, AgentScores>;
+const ROLE_SKILLS: Record<'research' | 'build' | 'review', string[]> = { research: ['research'], build: ['code', 'bugfix'], review: ['review'] };
+
+/** Mean measured score over the skills, or null if this agent was not measured on them. */
+export function skillScore(sc: AgentScores | undefined, skills: string[]): number | null {
+  const v = skills.map((k) => sc?.skills[k]?.score).filter((x): x is number => typeof x === 'number');
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+
+/** Best measured agent for a role (needs measurements for at least two agents), else the configured one. */
+export function bestAgent(role: 'research' | 'build' | 'review', cfg: FoundryConfig, available: AgentId[], scores?: Scores): AgentId {
+  const configured = available.includes(cfg.roles[role]) ? cfg.roles[role] : available.includes(cfg.head) ? cfg.head : available[0]!;
+  if (!cfg.useCalibration || !scores) return configured;
+  const ranked = available.map((a) => ({ a, s: skillScore(scores[a], ROLE_SKILLS[role]) })).filter((x): x is { a: AgentId; s: number } => x.s !== null);
+  if (ranked.length < 2) return configured;
+  ranked.sort((x, y) => y.s - x.s || (x.a === configured ? -1 : y.a === configured ? 1 : 0));
+  return ranked[0]!.a;
+}
+
+/** One line telling the head what was actually measured for this agent on this machine. */
+export function measuredLine(agent: AgentId, scores?: Scores): string {
+  const sc = scores?.[agent];
+  if (!sc || !Object.keys(sc.skills).length) return '';
+  const parts = Object.entries(sc.skills).map(([k, v]) => `${k} ${Math.round(v.score * 100)}%`);
+  const avg = Object.values(sc.skills).reduce((a, v) => a + v.avgMs, 0) / Object.values(sc.skills).length;
+  return `\n    measured here: ${parts.join(', ')} (about ${Math.round(avg / 1000)}s per task)${sc.stale ? ' — measured with different model/effort settings than now, so a rough guide' : ''}`;
+}
+
 /** Used when the head cannot produce a valid plan: the Phase 0 research -> build -> review shape. */
-export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentId[]): Plan {
-  const pick = (a: AgentId): AgentId => (available.includes(a) ? a : (available.includes(cfg.head) ? cfg.head : available[0]!));
+export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentId[], scores?: Scores): Plan {
+  const pick = (role: 'research' | 'build' | 'review'): AgentId => bestAgent(role, cfg, available, scores);
   return {
     note: 'fallback plan (head could not produce a valid one)',
     steps: [
-      { id: 's1', agent: pick(cfg.roles.research), mode: 'read', needs: [], goal: `Research how to do this in the repository: ${task}` },
-      { id: 's2', agent: pick(cfg.roles.build), mode: 'write', needs: ['s1'], goal: `Implement: ${task}` },
-      { id: 's3', agent: pick(cfg.roles.review), mode: 'read', needs: ['s2'], goal: `Review the implementation of: ${task}. Reply APPROVE or REQUEST_CHANGES first.` },
+      { id: 's1', agent: pick('research'), mode: 'read', needs: [], goal: `Research how to do this in the repository: ${task}` },
+      { id: 's2', agent: pick('build'), mode: 'write', needs: ['s1'], goal: `Implement: ${task}` },
+      { id: 's3', agent: pick('review'), mode: 'read', needs: ['s2'], goal: `Review the implementation of: ${task}. Reply APPROVE or REQUEST_CHANGES first.` },
     ],
   };
 }
 
 const STEP_SCHEMA = `{ "id": "s1", "agent": "<agent>", "mode": "read" | "write", "goal": "<what this step must achieve>", "needs": ["<earlier step ids>"] }`;
 
-export function planPrompt(task: string, cfg: FoundryConfig, available: AgentId[], files: string): string {
+export function planPrompt(task: string, cfg: FoundryConfig, available: AgentId[], files: string, scores?: Scores): string {
   return `You are the HEAD agent of a team of coding agents. Plan the work; do not do it now.
 Reply with ONE JSON object and nothing else.
 
 TEAM (agent: strengths):
-${available.map((a) => `- ${a}${a === cfg.head ? ' (you, the head)' : ''}: ${cfg.strengths[a]}`).join('\n')}
+${available.map((a) => `- ${a}${a === cfg.head ? ' (you, the head)' : ''}: ${cfg.strengths[a]}${cfg.useCalibration ? measuredLine(a, scores) : ''}`).join('\n')}
 
 RULES
 - 2 to 6 steps. Step ids are s1, s2, ... "needs" lists EARLIER step ids whose output the step receives.
@@ -115,6 +144,7 @@ RULES
 - Give each step to the agent best suited to it. Give UI/frontend and review steps to yourself (${cfg.head}) when available.
 - Include at least one "write" step and finish with a "read" review step that must answer APPROVE or REQUEST_CHANGES first.
 - Do NOT put shell commands to run in the plan; the system runs the project's tests itself.
+${cfg.useCalibration ? '- Where a "measured here" line exists, it is real data from this machine: prefer the agent that scored higher for that kind of work, even over the descriptions above.\n' : ''}${houseRules(cfg, true)}
 
 SCHEMA
 { "note": "<one-line strategy>", "steps": [ ${STEP_SCHEMA} ] }
@@ -135,6 +165,11 @@ export interface Digest {
   remainingSteps: number;
 }
 
+export function houseRules(cfg: FoundryConfig, forHead = false, agent?: AgentId): string {
+  const parts = [cfg.instructions.global, forHead ? cfg.instructions.head : '', agent ? cfg.instructions.byAgent[agent] : ''].map((x) => x.trim()).filter(Boolean);
+  return parts.length ? `\nUSER'S HOUSE RULES (follow these):\n${parts.join('\n')}\n` : '';
+}
+
 export function decisionPrompt(d: Digest, cfg: FoundryConfig, available: AgentId[]): string {
   return `You are the HEAD agent supervising a team. Decide what happens next. Reply with ONE JSON object and nothing else.
 
@@ -150,7 +185,7 @@ TESTS: ${d.verify}
 OPTIONS
 - {"action":"done","reason":"..."}  only if the task is complete, the tests did not fail, and the review (if any) approved.
 - {"action":"add_steps","reason":"...","steps":[${STEP_SCHEMA}]}  to fix problems or retry failed work. Available agents: ${available.join(', ')}. At most ${d.remainingSteps} more steps. "needs" may reference ANY existing step id. After a write step, add a read review step.
-- {"action":"give_up","reason":"..."}  if it cannot succeed.`;
+- {"action":"give_up","reason":"..."}  if it cannot succeed.\n${houseRules(cfg, true)}`;
 }
 
 export function repairPrompt(original: string, error: string): string {

@@ -235,3 +235,25 @@ test('engine: run row records base, test command and the final reason', async ()
   assert.equal(row.testCmd, 'test -f f.txt');
   assert.match(row.reason!, /review approved/);
 });
+
+test('engine: per-agent model/effort and house rules reach the right agents; measured scores reach the head', async () => {
+  const { repo } = makeRepo();
+  const seen: Record<string, { model?: string; effort?: string; prompt: string }[]> = { claude: [], agy: [], codex: [] };
+  const c = cfg();
+  c.agents.agy = { model: 'gemini-4-hydrogen-high', effort: 'low' }; c.agents.claude = { model: 'opus', effort: '' };
+  c.instructions.global = 'GLOBAL-RULE'; c.instructions.byAgent.agy = 'AGY-ONLY-RULE'; c.instructions.head = 'HEAD-RULE';
+  const r = rig({
+    claude: (x) => { seen.claude!.push(x); return isPlan(x) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE' }; },
+    agy: (x) => { seen.agy!.push(x); return { writes: ['f.txt', '1'] }; },
+  });
+  r.store.addCalibration({ runId: 'c', at: 1, agent: 'agy', slot: 'agy:1', taskId: 'code-roman', skill: 'code', status: 'ok', score: 0.93, durationMs: 1000, tokens: 1, model: 'gemini-4-hydrogen-high', effort: 'low', detail: '' });
+  await runTask(c, { task: 't', repoDir: repo }, r.deps);
+  assert.deepEqual([seen.agy![0]!.model, seen.agy![0]!.effort], ['gemini-4-hydrogen-high', 'low']);
+  assert.equal(seen.claude![0]!.model, 'opus');
+  assert.equal(seen.claude![0]!.effort, undefined, 'empty effort means no flag');
+  assert.match(seen.agy![0]!.prompt, /GLOBAL-RULE/); assert.match(seen.agy![0]!.prompt, /AGY-ONLY-RULE/);
+  const planCall = seen.claude!.find((x) => /Plan the work/.test(x.prompt))!;
+  assert.match(planCall.prompt, /HEAD-RULE/); assert.match(planCall.prompt, /code 93%/);
+  const reviewCall = seen.claude!.find((x) => /YOUR GOAL: do s2/.test(x.prompt))!;
+  assert.match(reviewCall.prompt, /GLOBAL-RULE/); assert.ok(!/AGY-ONLY-RULE/.test(reviewCall.prompt), 'agent-specific rules stay with their agent');
+});

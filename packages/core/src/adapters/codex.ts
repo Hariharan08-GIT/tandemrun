@@ -1,5 +1,5 @@
 import type { Adapter, AgentEvent } from '../types.ts';
-import { tryJson, which, RATE_LIMIT_RE } from '../util.ts';
+import { RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
 
 export const codex: Adapter = {
   id: 'codex',
@@ -11,7 +11,9 @@ export const codex: Adapter = {
     // The sandbox is enforced by codex itself; approval requests are auto-rejected in exec mode.
     const args = [...pre, 'exec', '--json', '--skip-git-repo-check', '-C', o.cwd,
       '--sandbox', o.mode === 'write' ? 'workspace-write' : 'read-only'];
-    if (o.model) args.push('--model', o.model);
+    const model = safeArg(o.model), effort = safeArg(o.effort);
+    if (model) args.push('--model', model);
+    if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
     args.push('-'); // prompt on stdin
     return { cmd: cmd!, args, stdin: o.prompt };
   },

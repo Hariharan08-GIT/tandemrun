@@ -19,3 +19,6 @@ export function tryJson(line: string): Record<string, any> | null {
 
 export const RATE_LIMIT_RE = /rate.?limit|quota|resource.?exhausted|\b429\b|too many requests|usage limit/i;
 export const AUTH_RE = /verify your account|sign.?in|log.?in required|not logged in|unauthenticated|re-?authenticate/i;
+
+/** Defence in depth: a value that becomes a CLI argument must not be able to turn into a flag. */
+export const safeArg = (v: string | undefined): string | undefined => (v && /^[A-Za-z0-9][A-Za-z0-9._:\/-]*$/.test(v) ? v : undefined);

@@ -353,12 +353,13 @@ t('empty', () => { const r = p([], 1, 2); assert.deepStrictEqual(r.items, []); a
     prompt: 'Trace the call path from the POST /signup route handler down to sendEmail. List the functions in call order, one per line, from the route handler to sendEmail. Only include functions that are really on that path. Do not modify any files.',
     score: async ({ answer }) => {
       const names = ['handleSignup', 'createUser', 'notifyUser', 'sendEmail'];
-      const idx = names.map((n) => answer.indexOf(n));
-      const found = idx.filter((i) => i >= 0).length;
-      const present = idx.filter((v) => v >= 0);
-      const ordered = present.every((v, i) => i === 0 || v > present[i - 1]!);
-      const base = found / names.length;
-      return { score: ordered ? base : base * 0.8, detail: `${found}/${names.length} functions named${found > 1 ? (ordered ? ' in order' : ' but out of order') : ''}` };
+      const present = names.filter((n) => answer.includes(n));
+      // In order = the names can be found left-to-right as a subsequence. (An intro like "…down to sendEmail"
+      // mentions a name early without making the listed path wrong, so first occurrences must not decide.)
+      let at = 0; let ordered = true;
+      for (const n of present) { const i = answer.indexOf(n, at); if (i < 0) { ordered = false; break; } at = i + n.length; }
+      const base = present.length / names.length;
+      return { score: ordered ? base : base * 0.8, detail: `${present.length}/${names.length} functions named${present.length > 1 ? (ordered ? ' in order' : ' but out of order') : ''}` };
     },
   },
   {

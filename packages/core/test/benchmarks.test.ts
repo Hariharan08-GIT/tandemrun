@@ -38,6 +38,7 @@ test('benchmark scoring: research answers (right, outdated decoy, partial)', asy
   assert.equal((await c('handleSignup\ncreateUser\nnotifyUser\nsendEmail')).score, 1);
   assert.ok(Math.abs((await c('sendEmail\nnotifyUser\ncreateUser\nhandleSignup')).score - 0.8) < 1e-9);
   assert.equal((await c('handleSignup, createUser')).score, 0.5);
+  assert.equal((await c('Path from the route handler down to sendEmail:\n1. handleSignup\n2. createUser\n3. notifyUser\n4. sendEmail')).score, 1, 'an early mention of sendEmail in the intro must not count as out of order');
 });
 
 test('benchmark scoring: review verdicts', async () => {

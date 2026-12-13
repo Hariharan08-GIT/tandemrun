@@ -215,7 +215,7 @@ test('presets: list, apply (keeps models), reflected in state', async () => {
 test('models endpoint: lists per agent plus the effort scales', async () => {
   const m = await json(await call('GET', '/api/models'));
   assert.equal(m.agy[0].id, 'gemini-x');
-  assert.deepEqual(m.efforts.codex, ['low', 'medium', 'high']);
+  assert.deepEqual(m.efforts.codex, ['low', 'high'], 'efforts come from each agent\'s own declaration');
 });
 
 test('calibration via API: start -> progress -> scores; double start refused; stop works', async () => {
@@ -240,4 +240,59 @@ test('calibration via API: cancel kills it quickly', async () => {
     const v = await waitFor(async () => { const x = await json(await call('GET', '/api/calibration')); return x.job && !x.job.running ? x : false; }, 8000);
     assert.equal(v.job.progress.cancelled, true);
   } finally { agy = prev; }
+});
+
+test('doctor: structured checks with fixes; ping reports per agent', async () => {
+  const d1 = await json(await call('GET', '/api/doctor'));
+  assert.equal(typeof d1.ready, 'boolean');
+  assert.ok(d1.checks.some((c: any) => c.id === 'node') && d1.checks.some((c: any) => c.id === 'git'));
+  const ping = await json(await call('POST', '/api/doctor/ping', { agent: 'claude' }));
+  assert.equal(ping.results.length, 1);
+  assert.equal(ping.results[0].agent, 'claude');
+});
+
+test('repo info: project .foundry.json is surfaced (test source, warnings) and its test command is what the run uses', async () => {
+  const { repo, g } = makeRepo();
+  writeFileSync(join(repo, '.foundry.json'), JSON.stringify({ test: 'test -f feature.txt', rules: 'Be careful.', autonomy: 'unattended' }));
+  g('add', '-A'); g('commit', '-q', '-m', 'add foundry config');
+  const info = await json(await call('GET', `/api/repo?path=${encodeURIComponent(repo)}`));
+  assert.equal(info.testCmd, 'test -f feature.txt');
+  assert.equal(info.testSource, 'project');
+  assert.equal(info.project.file, '.foundry.json');
+  assert.ok(info.project.warnings.some((w: string) => w.includes('"autonomy"')), 'a repo cannot change autonomy');
+  const { id } = await json(await call('POST', '/api/runs', { task: 't', repo }));
+  const v = await waitRun(id, (x) => x.run.status === 'done');
+  assert.equal(v.run.testCmd, 'test -f feature.txt');
+  assert.equal(v.verify.cmd, 'test -f feature.txt');
+  // typing a command in the UI still wins over the project file
+  const { id: id2 } = await json(await call('POST', '/api/runs', { task: 't', repo, testCmd: 'true' }));
+  assert.equal((await waitRun(id2, (x) => x.run.status === 'done')).run.testCmd, 'true');
+});
+
+test('custom agents: a JSON agent file shows up in state, can be configured, and reload picks up changes', async () => {
+  const { mkdirSync } = await import('node:fs');
+  const home = mkdtempSync(join(tmpdir(), 'fhome-plug-'));
+  const prev = process.env.FOUNDRY_HOME; process.env.FOUNDRY_HOME = home;
+  mkdirSync(join(home, 'agents'));
+  writeFileSync(join(home, 'agents', 'tinybot.json'), JSON.stringify({ id: 'tinybot', label: 'TinyBot', detect: 'node', command: ['node', 'x.js', '{prompt}'], read: null, write: [], efforts: ['fast', 'deep'] }));
+  writeFileSync(join(home, 'agents', 'oops.json'), '{ broken');
+  const d2 = await startDaemon({ port: 0, uiOrigins: [UI], store: new Store(':memory:'), engine: { slots: { claude: [slot('claude:1')], tinybot: [slot('tinybot:1')] } } });
+  try {
+    const c2 = (m: string, p: string, b?: unknown) => fetch(`http://127.0.0.1:${d2.port}${p}`, { method: m, headers: { 'content-type': 'application/json', origin: UI }, body: b === undefined ? undefined : JSON.stringify(b) });
+    const st = await (await c2('GET', '/api/state')).json() as any;
+    const tb = st.agents.find((a: any) => a.agent === 'tinybot');
+    assert.deepEqual([tb.custom, tb.canRead, tb.installed, tb.label], [true, false, true, 'TinyBot']);
+    assert.deepEqual(tb.efforts, ['fast', 'deep']);
+    assert.equal(st.config.agents.tinybot.effort, '', 'defaults filled for the custom agent');
+    assert.ok(st.agentErrors.some((e: any) => e.file === 'oops.json'));
+    assert.equal((await c2('PUT', '/api/config', { agents: { tinybot: { effort: 'deep' } }, roles: { build: 'tinybot' } })).status, 200);
+    assert.equal((await c2('PUT', '/api/config', { agents: { tinybot: { effort: 'high' } } })).status, 422, 'effort must be one the plugin declares');
+    assert.equal((await c2('PUT', '/api/config', { agents: { nope: { model: 'x' } } })).status, 422);
+    // add a second agent file, reload
+    writeFileSync(join(home, 'agents', 'other.json'), JSON.stringify({ id: 'other', detect: 'node', command: ['node', '{prompt}'], read: [], write: [] }));
+    assert.equal(((await (await c2('GET', '/api/state')).json()) as any).agents.some((a: any) => a.agent === 'other'), false);
+    await c2('POST', '/api/agents/reload', {});
+    // (slots are injected by the test seam, so the new agent is listed but not installed)
+    assert.equal(((await (await c2('GET', '/api/state')).json()) as any).agents.find((a: any) => a.agent === 'other').installed, false);
+  } finally { await d2.close(); process.env.FOUNDRY_HOME = prev; }
 });

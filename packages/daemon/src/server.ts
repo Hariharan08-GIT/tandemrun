@@ -4,9 +4,9 @@ import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import {
-  EFFORTS, PRESETS, SKILLS, BENCHMARKS, detectAll, detectSetupCmd, detectTestCmd, initRepo, loadConfig, matchingPreset, presetPatch,
-  removeWorktree, repoStatus, runCalibration, runTask, setConfig, SlotPool, Store, validateConfigPatch,
-  type AgentId, type CalibrationProgress, type EngineDeps, type Plan, type RunEvent, type Slot,
+  PRESETS, SKILLS, BENCHMARKS, detectAll, initRepo, loadConfig, loadRegistry, matchingPreset, pingAgents, presetPatch,
+  removeWorktree, repoStatus, resolveRunSettings, runCalibration, runDoctor, runTask, setConfig, SlotPool, Store, validateConfigPatch, withAgents,
+  type AgentId, type CalibrationProgress, type EngineDeps, type Plan, type Registry, type RunEvent, type Slot,
 } from '@foundry/core';
 
 export interface DaemonOptions {
@@ -49,8 +49,20 @@ export async function startDaemon(o: DaemonOptions = {}) {
   const store = o.store ?? new Store();
   const host = o.host ?? '127.0.0.1';
   const defaultRepo = resolve(o.defaultRepo ?? process.cwd());
-  const slots = o.engine?.slots ?? Object.fromEntries((await detectAll()).map((d) => [d.agent, d.slots])) as Partial<Record<AgentId, Slot[]>>;
-  const pool = new SlotPool(slots, store);
+  // Agents are loaded once and can be reloaded (a custom agent file was added or edited). Tests inject fakes via o.engine.
+  let registry: Registry = loadRegistry();
+  let slots: Partial<Record<AgentId, Slot[]>> = {};
+  let pool = new SlotPool(slots, store);
+  const adapters = () => o.engine?.adapters ?? registry.adapters;
+  const refreshAgents = async () => {
+    registry = loadRegistry();
+    slots = o.engine?.slots ?? Object.fromEntries((await detectAll(adapters())).map((d) => [d.agent, d.slots])) as Partial<Record<AgentId, Slot[]>>;
+    pool = new SlotPool(slots, store);
+  };
+  await refreshAgents();
+  /** Saved settings plus an entry for every known agent (custom agents have no saved entry until configured). */
+  const cfgNow = () => withAgents(loadConfig(), adapters());
+  const known = () => ({ ids: Object.keys(adapters()), efforts: Object.fromEntries(Object.values(adapters()).map((a) => [a.id, a.meta.efforts])) });
   const active = new Map<string, Active>();
   let port = o.port ?? 4317;
   const allowedOrigins = () => o.uiOrigins ?? [`http://localhost:4318`, `http://127.0.0.1:4318`];
@@ -77,8 +89,9 @@ export async function startDaemon(o: DaemonOptions = {}) {
 
   const agentsView = () => {
     const status = pool.status();
-    return (Object.keys(slots) as AgentId[]).map((agent) => ({
+    return Object.keys(adapters()).map((agent) => ({
       agent,
+      label: adapters()[agent]!.meta.label, custom: !!adapters()[agent]!.meta.custom, canRead: adapters()[agent]!.meta.canRead, efforts: adapters()[agent]!.meta.efforts,
       installed: (slots[agent]?.length ?? 0) > 0,
       slots: status.filter((s) => s.agent === agent).map((s) => ({
         id: s.slot.id, label: s.slot.label, busy: s.busy, uses: s.state.uses,
@@ -103,16 +116,18 @@ export async function startDaemon(o: DaemonOptions = {}) {
   };
 
   // ---------- run lifecycle
-  const startRun = (task: string, repoDir: string, testCmd: string | undefined, withSetup: boolean) =>
+  const startRun = (task: string, repoDir: string, testArg: string | undefined, withSetup: boolean) =>
     new Promise<string>((ok, fail) => {
-      const cfg = loadConfig();
+      // The repository's own .foundry.json (rules, test command, limits) is layered on the user's settings.
+      const rs = resolveRunSettings(cfgNow(), repoDir, { testCmd: testArg, known: known() });
+      const cfg = rs.cfg; const testCmd = rs.testCmd;
       const ac = new AbortController();
       const holder: Active = { ac, id: '' };
       const onEvent = (e: RunEvent) => {
         if (e.kind === 'run_started') { holder.id = e.runId; active.set(e.runId, holder); ok(e.runId); }
       };
-      runTask(cfg, { task, repoDir, testCmd, setupCmd: withSetup ? detectSetupCmd(repoDir) ?? undefined : undefined }, {
-        slots, store, pool, adapters: o.engine?.adapters, heartbeatMs: o.engine?.heartbeatMs, signal: ac.signal, onEvent,
+      runTask(cfg, { task, repoDir, testCmd, setupCmd: withSetup ? rs.setupCmd : undefined }, {
+        slots, store, pool, adapters: adapters(), heartbeatMs: o.engine?.heartbeatMs, signal: ac.signal, onEvent,
         approve: (_plan: Plan) => new Promise<boolean>((res) => { holder.resolveApproval = res; }),
       }).catch((e) => { if (!holder.id) fail(e); }).finally(() => { if (holder.id) active.delete(holder.id); });
     });
@@ -125,27 +140,39 @@ export async function startDaemon(o: DaemonOptions = {}) {
 
     if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true });
     if (m === 'GET' && p === '/api/state') {
-      const cfg = loadConfig();
-      return send(res, 200, { config: cfg, preset: matchingPreset(cfg), agents: agentsView(), defaultRepo, activeRuns: [...active.keys()] });
+      const cfg = cfgNow();
+      return send(res, 200, { config: cfg, preset: matchingPreset(cfg, known().efforts), agents: agentsView(), agentErrors: registry.errors, defaultRepo, activeRuns: [...active.keys()] });
+    }
+
+    if (m === 'GET' && p === '/api/doctor') return send(res, 200, runDoctor({ registry: { ...registry, adapters: adapters(), ids: () => Object.keys(adapters()) }, slots, store }));
+    if (m === 'POST' && p === '/api/doctor/ping') {
+      const b = await readJson(req);
+      const reg = { ...registry, adapters: adapters(), ids: () => Object.keys(adapters()) };
+      return send(res, 200, { results: await pingAgents(reg, slots, { all: b.all === true, only: typeof b.agent === 'string' ? b.agent : undefined }) });
+    }
+    if (m === 'POST' && p === '/api/agents/reload') {
+      if (active.size || (calJob?.progress && !calJob.progress.finished)) throw new HttpError(409, 'busy', 'Wait for running tasks to finish, then reload.');
+      await refreshAgents(); modelsCache = null;
+      return send(res, 200, { agents: agentsView(), agentErrors: registry.errors });
     }
 
     if (m === 'GET' && p === '/api/models') {
       if (!modelsCache || Date.now() - modelsCache.at > 10 * 60_000) modelsCache = { at: Date.now(), v: await (o.models ?? realModels)() };
-      return send(res, 200, { ...modelsCache.v, efforts: EFFORTS });
+      return send(res, 200, { ...modelsCache.v, efforts: known().efforts });
     }
 
     if (m === 'GET' && p === '/api/presets') {
-      const cur = matchingPreset(loadConfig());
+      const cur = matchingPreset(cfgNow(), known().efforts);
       return send(res, 200, Object.entries(PRESETS).map(([name, pr]) => ({ name, label: pr.label, description: pr.description, active: name === cur })));
     }
     if (m === 'POST' && p === '/api/presets/apply') {
       const b = await readJson(req);
       if (typeof b.name !== 'string' || !PRESETS[b.name]) throw new HttpError(422, 'unknown_preset', 'unknown preset');
-      return send(res, 200, setConfig(presetPatch(b.name, loadConfig())));
+      return send(res, 200, withAgents(setConfig(presetPatch(b.name, cfgNow(), known().efforts)), adapters()));
     }
 
     if (m === 'GET' && p === '/api/calibration') {
-      const cfg = loadConfig();
+      const cfg = cfgNow();
       const scores = store.getScores(cfg.agents);
       return send(res, 200, {
         scores, skills: SKILLS,
@@ -162,11 +189,11 @@ export async function startDaemon(o: DaemonOptions = {}) {
       const ac = new AbortController();
       const job = { ac, progress: null as CalibrationProgress | null, error: '' };
       calJob = job;
-      const cfg = loadConfig();
+      const cfg = cfgNow();
       let resolved = false;
       return new Promise<void>((ok) => {
         runCalibration(cfg, { mode, agents }, {
-          slots, store, pool, adapters: o.engine?.adapters, signal: ac.signal, taskTimeoutMs: o.engine?.taskTimeoutMs,
+          slots, store, pool, adapters: adapters(), signal: ac.signal, taskTimeoutMs: o.engine?.taskTimeoutMs,
           onProgress: (pr) => { job.progress = pr; if (!resolved) { resolved = true; send(res, 202, { runId: pr.runId, total: pr.total }); ok(); } },
         }).catch((e) => { job.error = (e as Error).message; if (!resolved) { resolved = true; send(res, 500, { error: job.error, code: 'calibration_failed' }); ok(); } });
       });
@@ -178,15 +205,18 @@ export async function startDaemon(o: DaemonOptions = {}) {
     }
 
     if (m === 'PUT' && p === '/api/config') {
-      const v = validateConfigPatch(await readJson(req), loadConfig());
+      const v = validateConfigPatch(await readJson(req), cfgNow(), known());
       if (!v.ok) throw new HttpError(422, 'invalid_config', v.error);
-      return send(res, 200, setConfig(v.value));
+      return send(res, 200, withAgents(setConfig(v.value), adapters()));
     }
 
     if (m === 'GET' && p === '/api/repo') {
       const dir = resolve(url.searchParams.get('path') || defaultRepo);
       const st = repoStatus(dir);
-      return send(res, 200, { path: dir, ...st, testCmd: st.isRepo ? detectTestCmd(st.root!) : null, setupCmd: st.isRepo ? detectSetupCmd(st.root!) : null });
+      if (!st.isRepo) return send(res, 200, { path: dir, ...st, testCmd: null, setupCmd: null, testSource: 'none', project: null });
+      const rs = resolveRunSettings(cfgNow(), st.root!, { known: known() });
+      return send(res, 200, { path: dir, ...st, testCmd: rs.testCmd ?? null, setupCmd: rs.setupCmd ?? null, testSource: rs.testSource,
+        project: rs.project.path ? { file: '.foundry.json', warnings: rs.project.warnings, rules: !!rs.project.config.rules } : null });
     }
     if (m === 'POST' && p === '/api/repo/init') {
       const dir = resolve(String((await readJson(req)).path ?? ''));
@@ -206,8 +236,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
       if (!st.exists) throw new HttpError(422, 'missing', `Folder not found: ${dir}`);
       if (!st.isRepo) throw new HttpError(422, 'not_git', 'This folder is not a git repository yet.');
       if (!st.hasCommit) throw new HttpError(422, 'no_commit', 'This repository has no commits yet.');
-      const testCmd = typeof b.testCmd === 'string' ? (b.testCmd.trim() || undefined) : detectTestCmd(st.root!) ?? undefined;
-      const id = await startRun(task, st.root!, testCmd, b.setup !== false);
+      const id = await startRun(task, st.root!, typeof b.testCmd === 'string' ? b.testCmd : undefined, b.setup !== false);
       return send(res, 201, { id });
     }
 

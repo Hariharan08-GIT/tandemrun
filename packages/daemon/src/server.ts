@@ -1,11 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import {
-  detectAll, detectSetupCmd, detectTestCmd, initRepo, loadConfig, removeWorktree, repoStatus, runTask, setConfig,
-  SlotPool, Store, validateConfigPatch,
-  type AgentId, type EngineDeps, type Plan, type RunEvent, type Slot,
+  EFFORTS, PRESETS, SKILLS, BENCHMARKS, detectAll, detectSetupCmd, detectTestCmd, initRepo, loadConfig, matchingPreset, presetPatch,
+  removeWorktree, repoStatus, runCalibration, runTask, setConfig, SlotPool, Store, validateConfigPatch,
+  type AgentId, type CalibrationProgress, type EngineDeps, type Plan, type RunEvent, type Slot,
 } from '@foundry/core';
 
 export interface DaemonOptions {
@@ -17,7 +18,25 @@ export interface DaemonOptions {
   defaultRepo?: string;
   store?: Store;
   /** Test seam: replace real agents. */
-  engine?: Pick<EngineDeps, 'adapters' | 'slots' | 'heartbeatMs'>;
+  engine?: Pick<EngineDeps, 'adapters' | 'slots' | 'heartbeatMs'> & { taskTimeoutMs?: number };
+  /** Test seam: replace the model lookup (the real one runs `agy models`). */
+  models?: () => Promise<ModelLists>;
+}
+
+export interface ModelLists { claude: { id: string; label: string }[]; agy: { id: string; label: string }[]; codex: { id: string; label: string }[] }
+const execFileP = promisify(execFile);
+
+/** Models the user can pick. Claude takes aliases; AGY lists its own; Codex has no list command, so free text. */
+async function realModels(): Promise<ModelLists> {
+  const agy: ModelLists['agy'] = [];
+  try {
+    const { stdout } = await execFileP('agy', ['models'], { timeout: 30_000 });
+    for (const line of stdout.split('\n')) { const [id, label] = line.split('\t'); if (id && label && /^[\w.\-:/]+$/.test(id)) agy.push({ id, label }); }
+  } catch { /* agy missing or offline: the field stays free text */ }
+  return {
+    claude: ['fable', 'opus', 'sonnet', 'haiku'].map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1) + ' (latest)' })),
+    agy, codex: [],
+  };
 }
 
 interface Active { ac: AbortController; id: string; resolveApproval?: (v: boolean) => void }
@@ -35,6 +54,9 @@ export async function startDaemon(o: DaemonOptions = {}) {
   const active = new Map<string, Active>();
   let port = o.port ?? 4317;
   const allowedOrigins = () => o.uiOrigins ?? [`http://localhost:4318`, `http://127.0.0.1:4318`];
+
+  let calJob: { ac: AbortController; progress: CalibrationProgress | null; error: string } | null = null;
+  let modelsCache: { at: number; v: ModelLists } | null = null;
 
   // ---------- helpers
   const send = (res: ServerResponse, status: number, body: unknown) => {
@@ -102,7 +124,58 @@ export async function startDaemon(o: DaemonOptions = {}) {
     let g: RegExpMatchArray | null;
 
     if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true });
-    if (m === 'GET' && p === '/api/state') return send(res, 200, { config: loadConfig(), agents: agentsView(), defaultRepo, activeRuns: [...active.keys()] });
+    if (m === 'GET' && p === '/api/state') {
+      const cfg = loadConfig();
+      return send(res, 200, { config: cfg, preset: matchingPreset(cfg), agents: agentsView(), defaultRepo, activeRuns: [...active.keys()] });
+    }
+
+    if (m === 'GET' && p === '/api/models') {
+      if (!modelsCache || Date.now() - modelsCache.at > 10 * 60_000) modelsCache = { at: Date.now(), v: await (o.models ?? realModels)() };
+      return send(res, 200, { ...modelsCache.v, efforts: EFFORTS });
+    }
+
+    if (m === 'GET' && p === '/api/presets') {
+      const cur = matchingPreset(loadConfig());
+      return send(res, 200, Object.entries(PRESETS).map(([name, pr]) => ({ name, label: pr.label, description: pr.description, active: name === cur })));
+    }
+    if (m === 'POST' && p === '/api/presets/apply') {
+      const b = await readJson(req);
+      if (typeof b.name !== 'string' || !PRESETS[b.name]) throw new HttpError(422, 'unknown_preset', 'unknown preset');
+      return send(res, 200, setConfig(presetPatch(b.name, loadConfig())));
+    }
+
+    if (m === 'GET' && p === '/api/calibration') {
+      const cfg = loadConfig();
+      const scores = store.getScores(cfg.agents);
+      return send(res, 200, {
+        scores, skills: SKILLS,
+        tasks: BENCHMARKS.map((b) => ({ id: b.id, skill: b.skill, title: b.title, quick: b.quick })),
+        details: Object.fromEntries(Object.keys(scores).map((a) => [a, store.calibrationDetails(a)])),
+        job: calJob ? { running: !!calJob.progress && !calJob.progress.finished, progress: calJob.progress, error: calJob.error } : null,
+      });
+    }
+    if (m === 'POST' && p === '/api/calibration/start') {
+      if (calJob?.progress && !calJob.progress.finished) throw new HttpError(409, 'already_running', 'A calibration is already running.');
+      const b = await readJson(req);
+      const mode = b.mode === 'full' ? 'full' : 'quick';
+      const agents = Array.isArray(b.agents) ? (b.agents.filter((a: unknown) => a === 'claude' || a === 'agy' || a === 'codex') as AgentId[]) : undefined;
+      const ac = new AbortController();
+      const job = { ac, progress: null as CalibrationProgress | null, error: '' };
+      calJob = job;
+      const cfg = loadConfig();
+      let resolved = false;
+      return new Promise<void>((ok) => {
+        runCalibration(cfg, { mode, agents }, {
+          slots, store, pool, adapters: o.engine?.adapters, signal: ac.signal, taskTimeoutMs: o.engine?.taskTimeoutMs,
+          onProgress: (pr) => { job.progress = pr; if (!resolved) { resolved = true; send(res, 202, { runId: pr.runId, total: pr.total }); ok(); } },
+        }).catch((e) => { job.error = (e as Error).message; if (!resolved) { resolved = true; send(res, 500, { error: job.error, code: 'calibration_failed' }); ok(); } });
+      });
+    }
+    if (m === 'POST' && p === '/api/calibration/cancel') {
+      if (!calJob?.progress || calJob.progress.finished) throw new HttpError(409, 'not_running', 'No calibration is running.');
+      calJob.ac.abort();
+      return send(res, 200, { ok: true });
+    }
 
     if (m === 'PUT' && p === '/api/config') {
       const v = validateConfigPatch(await readJson(req), loadConfig());

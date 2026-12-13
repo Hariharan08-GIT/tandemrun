@@ -4,9 +4,16 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Store } from '@foundry/core';
+import { BENCHMARKS, Store } from '@foundry/core';
 import { startDaemon } from '../src/server.ts';
 import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from '../../core/test/helpers.ts';
+
+const benchOf = (c: Ctx) => BENCHMARKS.find((b) => b.prompt === c.prompt);
+const solveBench = (c: Ctx): Behavior => {
+  const t = benchOf(c)!;
+  if (t.mode === 'write') { const [n, b] = Object.entries(t.reference!)[0]!; return { writes: [n, b], reply: 'done' }; }
+  return { reply: ({ 'research-config': '5 days in src/env.js', 'research-callchain': 'handleSignup createUser notifyUser sendEmail', 'review-bug': 'REQUEST_CHANGES xs.length - 1 divides wrongly', 'review-clean': 'APPROVE' } as Record<string, string>)[t.id]! };
+};
 
 process.env.FOUNDRY_HOME = mkdtempSync(join(tmpdir(), 'fhome-'));
 const UI = 'http://localhost:4318';
@@ -19,11 +26,12 @@ let plan = PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1']
 before(async () => {
   d = await startDaemon({
     port: 0, uiOrigins: [UI], store: new Store(':memory:'),
+    models: async () => ({ claude: [{ id: 'opus', label: 'Opus' }], agy: [{ id: 'gemini-x', label: 'Gemini X' }], codex: [] }),
     engine: {
-      heartbeatMs: 60_000,
+      heartbeatMs: 60_000, taskTimeoutMs: 20_000,
       slots: { claude: [slot('claude:1')], agy: [slot('agy:1')], codex: [slot('codex:1')] },
       adapters: {
-        claude: fake('claude', (c) => (isPlan(c) ? { reply: plan } : { reply: 'APPROVE good' })),
+        claude: fake('claude', (c) => (benchOf(c) ? solveBench(c) : isPlan(c) ? { reply: plan } : { reply: 'APPROVE good' })),
         agy: fake('agy', (c) => agy(c)),
         codex: fake('codex', () => ({ reply: 'research' })),
       },
@@ -178,4 +186,58 @@ test('merge: an untracked file that collides with the incoming change is refused
   assert.equal(r.status, 409);
   assert.equal(readFileSync(join(repo, 'feature.txt'), 'utf8'), 'precious user content', 'user file survives');
   assert.equal((await json(await call('GET', `/api/runs/${id}`))).run.status, 'done', 'run is still mergeable later');
+});
+
+test('settings via API: model/effort/instructions/strengths validate and persist; injection rejected', async () => {
+  const ok = await call('PUT', '/api/config', { agents: { claude: { model: 'opus', effort: 'high' } }, instructions: { global: 'Use TS.' }, strengths: { agy: 'fast' }, useCalibration: false });
+  assert.equal(ok.status, 200);
+  const c = await json(ok);
+  assert.deepEqual(c.agents.claude, { model: 'opus', effort: 'high' });
+  assert.equal(c.instructions.global, 'Use TS.');
+  for (const bad of [{ agents: { claude: { model: '--dangerously-skip-permissions' } } }, { agents: { codex: { effort: 'max' } } }, { instructions: { global: 'x'.repeat(4001) } }])
+    assert.equal((await call('PUT', '/api/config', bad)).status, 422);
+  await call('PUT', '/api/config', { agents: { claude: { model: '', effort: '' } }, instructions: { global: '' }, useCalibration: true });
+});
+
+test('presets: list, apply (keeps models), reflected in state', async () => {
+  await call('PUT', '/api/config', { agents: { claude: { model: 'opus' } } });
+  const list = await json(await call('GET', '/api/presets'));
+  assert.deepEqual(list.map((p: any) => p.name), ['fast', 'balanced', 'thorough']);
+  const cfg = await json(await call('POST', '/api/presets/apply', { name: 'thorough' }));
+  assert.equal(cfg.agents.claude.effort, 'high');
+  assert.equal(cfg.agents.claude.model, 'opus');
+  assert.equal((await json(await call('GET', '/api/state'))).preset, 'thorough');
+  assert.equal((await call('POST', '/api/presets/apply', { name: 'bogus' })).status, 422);
+  await call('POST', '/api/presets/apply', { name: 'balanced' });
+  await call('PUT', '/api/config', { agents: { claude: { model: '' } } });
+});
+
+test('models endpoint: lists per agent plus the effort scales', async () => {
+  const m = await json(await call('GET', '/api/models'));
+  assert.equal(m.agy[0].id, 'gemini-x');
+  assert.deepEqual(m.efforts.codex, ['low', 'medium', 'high']);
+});
+
+test('calibration via API: start -> progress -> scores; double start refused; stop works', async () => {
+  const start = await call('POST', '/api/calibration/start', { mode: 'quick', agents: ['claude'] });
+  assert.equal(start.status, 202);
+  assert.equal((await call('POST', '/api/calibration/start', { mode: 'quick' })).status, 409, 'only one at a time');
+  const state = await waitFor(async () => { const v = await json(await call('GET', '/api/calibration')); return v.job && !v.job.running ? v : false; });
+  assert.equal(state.job.progress.done, 4);
+  assert.equal(state.scores.claude.skills.code.score, 1);
+  assert.equal(state.scores.claude.skills.review.score, 1);
+  assert.ok(state.tasks.length >= 7 && state.skills.includes('bugfix'));
+  assert.equal(state.details.claude.length, 4);
+  assert.equal((await call('POST', '/api/calibration/cancel', {})).status, 409, 'nothing running');
+});
+
+test('calibration via API: cancel kills it quickly', async () => {
+  const prev = agy; agy = () => ({ hang: true });
+  try {
+    await call('POST', '/api/calibration/start', { mode: 'quick', agents: ['agy'] });
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal((await call('POST', '/api/calibration/cancel', {})).status, 200);
+    const v = await waitFor(async () => { const x = await json(await call('GET', '/api/calibration')); return x.job && !x.job.running ? x : false; }, 8000);
+    assert.equal(v.job.progress.cancelled, true);
+  } finally { agy = prev; }
 });

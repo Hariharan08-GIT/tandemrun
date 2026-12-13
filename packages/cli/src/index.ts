@@ -9,8 +9,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  adapters, detectAll, detectSetupCmd, detectTestCmd, loadConfig, runAgent, runTask, setConfig, configDir, Store, SlotPool,
-  type AgentId, type FoundryConfig, type RunEvent, type Slot, type UiMode,
+  adapters, detectAll, detectSetupCmd, detectTestCmd, loadConfig, runAgent, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
+  PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
+  type AgentId, type CalibrationProgress, type FoundryConfig, type RunEvent, type Slot, type UiMode,
 } from '@foundry/core';
 
 const AGENTS: AgentId[] = ['claude', 'agy', 'codex'];
@@ -38,8 +39,14 @@ const HELP = `${c.b('foundry')} — one head agent coordinating Claude Code, AGY
   foundry show <run-id>         steps and timeline of a run
   foundry ping [--all]          send a tiny test prompt to each agent (--all: every slot)
   foundry ui [cli|web]          show or switch the interface (can switch any time)
+  foundry calibrate [--full] [--agent <id>]   measure each agent on small benchmark tasks (uses some quota)
+  foundry scores                show the measured scores
+  foundry presets               list presets  |  foundry preset <fast|balanced|thorough>  apply one
   foundry config                show settings
-  foundry config <key> <value>  keys: head, research, build, review, autonomy, timeout, parallel, rounds, stall
+  foundry config <key> <value>  set one. Keys:
+      head | research | build | review | autonomy | timeout | parallel | rounds | stall | calibration (on/off)
+      model.<agent> | effort.<agent> | rules.global | rules.head | rules.<agent> | strength.<agent>
+      (use "" to clear, e.g. foundry config model.claude "")
 
 Tests are auto-detected (npm test, pytest, go test, cargo test, make test); pass --test "<cmd>" to override or --test "" for none.
 Flags: --ui cli|web  override the interface for this run only`;
@@ -242,31 +249,99 @@ function openBrowser(url: string) {
   try { spawn(cmd, [url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* user can open the URL by hand */ }
 }
 
+function configPatch(key: string, value: string): Record<string, unknown> {
+  const [k, sub] = key.split('.') as [string, string | undefined];
+  const n = Number(value);
+  switch (k) {
+    case 'head': return { head: value };
+    case 'research': case 'build': case 'review': return { roles: { [k]: value } };
+    case 'autonomy': return { autonomy: value };
+    case 'timeout': return { stageTimeoutMin: n };
+    case 'parallel': return { maxParallel: n };
+    case 'rounds': return { maxRounds: n };
+    case 'stall': return { stallMin: n };
+    case 'calibration': return { useCalibration: value === 'on' || value === 'true' };
+    case 'model': case 'effort': return { agents: { [sub ?? '']: { [k]: value } } };
+    case 'strength': return { strengths: { [sub ?? '']: value } };
+    case 'rules': return sub === 'global' || sub === 'head' ? { instructions: { [sub]: value } } : { instructions: { byAgent: { [sub ?? '']: value } } };
+    default: console.error(c.bad(`unknown key "${key}"`)); process.exit(2);
+  }
+}
+
 function cmdConfig(key?: string, value?: string) {
   const cfg = loadConfig();
-  if (!key) { console.log(JSON.stringify(cfg, null, 2) + c.dim(`\n(${configDir()}/config.json)`)); return; }
-  if (value == null) { console.error('usage: foundry config <key> <value>'); process.exit(2); }
-  const isAgent = (v: string): v is AgentId => (AGENTS as string[]).includes(v);
-  const next: Partial<FoundryConfig> = {};
-  switch (key) {
-    case 'head': if (!isAgent(value)) bad(value); else next.head = value; break;
-    case 'research': case 'build': case 'review':
-      if (!isAgent(value)) bad(value); else next.roles = { ...cfg.roles, [key]: value }; break;
-    case 'autonomy': if (value !== 'unattended' && value !== 'approve') bad(value); else next.autonomy = value; break;
-    case 'timeout': if (!(Number(value) > 0)) bad(value); else next.stageTimeoutMin = Number(value); break;
-    case 'parallel': if (!(Number(value) >= 1)) bad(value); else next.maxParallel = Math.floor(Number(value)); break;
-    case 'rounds': if (!(Number(value) >= 0)) bad(value); else next.maxRounds = Math.floor(Number(value)); break;
-    case 'stall': if (!(Number(value) > 0)) bad(value); else next.stallMin = Number(value); break;
-    default: console.error(`unknown key "${key}"`); process.exit(2);
+  if (!key) {
+    console.log(JSON.stringify(cfg, null, 2) + c.dim(`\n(${configDir()}/config.json)`));
+    const p = matchingPreset(cfg); console.log(c.dim(`preset: ${p ?? 'custom'}`));
+    return;
   }
-  console.log(JSON.stringify(setConfig(next), null, 2));
+  if (value == null) { console.error('usage: foundry config <key> <value>'); process.exit(2); }
+  const v = validateConfigPatch(configPatch(key, value), cfg);
+  if (!v.ok) { console.error(c.bad(v.error)); process.exit(2); }
+  console.log(JSON.stringify(setConfig(v.value), null, 2));
 }
+
+function cmdPresets() {
+  const cfg = loadConfig(); const cur = matchingPreset(cfg);
+  for (const [name, p] of Object.entries(PRESETS)) console.log(`${name === cur ? c.ok('●') : '○'} ${c.b(name.padEnd(9))} ${p.label} — ${c.dim(p.description)}`);
+  if (!cur) console.log(c.dim('\n(your current settings are customised)'));
+}
+function cmdPreset(name?: string) {
+  if (!name || !PRESETS[name]) { console.error(c.bad(`usage: foundry preset <${Object.keys(PRESETS).join('|')}>`)); process.exit(2); }
+  setConfig(presetPatch(name, loadConfig()));
+  console.log(`applied preset ${c.b(name)}`);
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+function printScores(store: Store) {
+  const cfg = loadConfig();
+  const scores = store.getScores(cfg.agents);
+  const agentsWith = Object.keys(scores);
+  if (!agentsWith.length) { console.log('No measurements yet. Run: foundry calibrate'); return; }
+  console.log(c.dim('agent     ' + SKILLS.map((k) => k.padEnd(9)).join('') + 'avg time   measured with'));
+  for (const a of ['claude', 'codex', 'agy']) {
+    const sc = scores[a]; if (!sc) continue;
+    const row = SKILLS.map((k) => (sc.skills[k] ? pct(sc.skills[k]!.score) : '–').padEnd(9)).join('');
+    const vals = Object.values(sc.skills); const avg = vals.length ? Math.round(vals.reduce((x, v) => x + v.avgMs, 0) / vals.length / 1000) : 0;
+    const used = [sc.model || 'default model', sc.effort ? `effort ${sc.effort}` : ''].filter(Boolean).join(', ');
+    console.log(`${c.b(a.padEnd(9))} ${row}${(vals.length ? avg + 's' : '–').padEnd(11)}${c.dim(used)}${sc.stale ? c.bad('  (settings changed since — re-run calibrate)') : ''}${sc.errors ? c.bad(`  ${sc.errors} task(s) errored`) : ''}`);
+  }
+  console.log(c.dim(`\n${cfg.useCalibration ? 'The head is told these numbers when planning.' : 'Calibration is OFF: the head ignores these numbers (foundry config calibration on).'}`));
+}
+
+async function cmdCalibrate(full: boolean, only?: string) {
+  const cfg = loadConfig();
+  const slots = await slotsByAgent();
+  const agents = (Object.keys(slots) as AgentId[]).filter((a) => slots[a]?.length && (!only || a === only));
+  if (only && !agents.length) { console.error(c.bad(`agent "${only}" not found/installed`)); process.exit(2); }
+  const tasks = benchmarksFor(full ? 'full' : 'quick');
+  console.log(`Calibrating ${agents.map((a) => c.b(a)).join(', ')} on ${tasks.length} tasks each (${full ? 'full' : 'quick'}).`);
+  console.log(c.dim('This runs real agent calls (a few minutes, uses some quota) in throw-away folders; your projects are not touched.\n'));
+  const store = new Store();
+  const ac = new AbortController();
+  cleanups.push(() => ac.abort());
+  let seen = 0;
+  const final = await runCalibration(cfg, { mode: full ? 'full' : 'quick', agents }, {
+    slots, store, signal: ac.signal,
+    onProgress: (p: CalibrationProgress) => {
+      for (; seen < p.outcomes.length; seen++) {
+        const o = p.outcomes[seen]!;
+        console.log(`${o.status === 'ok' ? (o.score >= 0.99 ? c.ok('✔') : o.score > 0 ? c.dim('◐') : c.bad('✘')) : c.bad('!')} ${o.agent.padEnd(7)} ${o.taskId.padEnd(19)} ${o.status === 'ok' ? pct(o.score).padStart(4) : 'err '} ${c.dim(`${(o.durationMs / 1000).toFixed(0)}s  ${o.detail.slice(0, 90)}`)}`);
+      }
+    },
+  });
+  console.log('');
+  printScores(store);
+  store.close();
+  process.exit(final.cancelled ? 130 : 0);
+}
+
 function bad(v: string): never { console.error(c.bad(`invalid value "${v}"`)); process.exit(2); }
 
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: { full: { type: 'boolean' }, agent: { type: 'string' }, ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, a, b] = positionals;
   if (values.help || cmd === 'help') { console.log(HELP); return; }
@@ -292,6 +367,10 @@ async function main() {
       return;
     }
     case 'config': return cmdConfig(a, b);
+    case 'presets': return cmdPresets();
+    case 'preset': return cmdPreset(a);
+    case 'scores': { const st = new Store(); printScores(st); st.close(); return; }
+    case 'calibrate': return cmdCalibrate(!!values.full, values.agent);
     default: console.error(HELP); process.exit(2);
   }
 }

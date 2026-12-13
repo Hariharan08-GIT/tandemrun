@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
+
+## [0.1.0] - 2026-12-13
+
+First public release.
+
+### Added
+- **Head-supervised runs.** A head agent plans a task as steps for a team; read-only steps run in parallel, editing steps one at a time with a commit per step; the kernel runs your tests; the head adds fix rounds or gives up. Every run lives on its own git worktree and branch, and nothing touches your checkout until you merge.
+- **Built-in agents:** Claude Code, Codex and AGY, driven through their own sandbox/permission modes (Foundry never passes a bypass flag). Several accounts of one agent are treated as slots of a single agent with LRU spreading, exponential quota cooldowns, login detection and failover.
+- **Browser and terminal interfaces** on one engine, switchable at any time: live run view with a lane per agent, plan approval, stop, diff viewer, merge/discard; `foundry run` in the terminal.
+- **Custom agents** as plain JSON files (text or streaming-JSON output, per-mode flags, model/effort templates, multi-account slots), with load-time safety rules.
+- **Per-project `.foundry.json`** for test/setup commands, house rules and limits.
+- **Customisation:** per-agent model and effort, house rules, editable strengths, presets (Fast & light / Balanced / Thorough).
+- **Calibration:** small coding, bug-fixing, research and review benchmarks scored by hidden tests and known answers (no AI judge); results steer planning and the fallback plan.
+- **Onboarding and diagnostics:** `foundry doctor`, a first-run checklist with a live "test my agents" button.
+- **Background service** files for systemd (Linux) and launchd (macOS): `foundry service`.
+- Documentation, security model, MIT license.
+
+### Known limitations
+- Developed and tested on Linux; macOS is untested; Windows: use WSL2.
+- Runs are not resumable after Foundry exits.
+- A slot runs one job at a time.
+- Calibration is a small sample, not a verdict; UI-design quality is not scored.
+
+[0.1.0]: https://github.com/radheshpai87/foundry-agents/releases/tag/v0.1.0

@@ -12,7 +12,7 @@ Foundry runs a team of coding agents (Claude Code, Codex, AGY, or your own) on a
 ## Install
 
 ```bash
-git clone <this repository> foundry && cd foundry
+git clone https://github.com/radheshpai87/foundry-agents.git && cd foundry-agents
 npm install
 npm link            # optional: puts the `foundry` command on your PATH
 ```

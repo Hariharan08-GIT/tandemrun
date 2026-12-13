@@ -1,1 +1,12 @@
-{ "name": "@foundry/cli", "version": "0.0.1", "type": "module", "bin": { "foundry": "./src/index.ts" }, "dependencies": { "@foundry/core": "*", "@foundry/daemon": "*" } }
+{
+  "name": "@foundry/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "foundry": "./src/index.ts"
+  },
+  "dependencies": {
+    "@foundry/core": "*",
+    "@foundry/daemon": "*"
+  }
+}

@@ -1,85 +1,173 @@
-# Foundry
+<p align="center">
+  <img src="docs/images/logo.svg" alt="Foundry" width="320">
+</p>
 
-**One prompt. A team of coding agents.** Foundry coordinates the coding agents you already have (Claude Code, Codex, AGY, or any command-line agent you describe) on a single task: a *head* agent plans the work, the others research, build and review, Foundry runs your tests, and you get a finished git branch to review and merge. Your files change only when you press **Merge**.
+<p align="center">
+  <b>One prompt. A team of coding agents.</b><br>
+  Coordinate Claude Code, Codex, AGY, or any CLI agent on a single task: planned, built in parallel, tested, and handed to you as a git branch.
+</p>
+
+<p align="center">
+  <a href="https://github.com/radheshpai87/foundry-agents/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radheshpai87/foundry-agents/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Node 24+" src="https://img.shields.io/badge/node-%E2%89%A524-339933.svg">
+  <img alt="Linux tested" src="https://img.shields.io/badge/platform-Linux%20(tested)%20%C2%B7%20macOS%20(untested)-lightgrey.svg">
+  <img alt="Status: pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange.svg">
+</p>
+
+<p align="center">
+  <a href="docs/getting-started.md">Getting started</a> ·
+  <a href="docs/concepts.md">How it works</a> ·
+  <a href="docs/configuration.md">Configuration</a> ·
+  <a href="docs/agents.md">Custom agents</a> ·
+  <a href="docs/security.md">Security</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/run-live.png" alt="Foundry running a task: Codex and Claude work in parallel while a custom agent waits to build" width="900">
+</p>
+<p align="center"><sub>Screenshots use a demo project with scripted stand-in agents.</sub></p>
+
+## What is Foundry?
+
+You describe what you want in plain words. A **head agent** plans the work and hands steps to a **team**: read-only research and review run in parallel, steps that change files run one at a time on a separate git branch (one commit per step). Foundry runs your tests itself, lets the head add fix rounds if something fails, and gives you a finished branch with a diff to **merge or discard**. Nothing touches your files until you press Merge.
+
+It does not replace your agents. It coordinates the ones you already use, and measures what each is actually good at.
+
+## Quick start
+
+You need **Node 24+**, **git**, and at least one coding-agent CLI that is already signed in ([Claude Code](https://claude.com/claude-code), Codex, AGY, or [your own](docs/agents.md)).
 
 ```bash
-npm install && npm link          # Node 24+, git, and at least one signed-in agent CLI
-foundry doctor                   # checks your setup and tells you how to fix anything
-cd ~/my-project && foundry web   # opens http://localhost:4318 : type what you want built
+git clone https://github.com/radheshpai87/foundry-agents.git
+cd foundry-agents
+npm install
+npm link                  # optional: puts the `foundry` command on your PATH
+
+foundry doctor            # checks your setup and tells you exactly how to fix anything
+foundry ping              # one tiny message to each agent: proves it is signed in and answering
+
+cd ~/my-project           # any git repository with at least one commit
+foundry web               # first run builds the interface (~30 s), then opens http://localhost:4318
 ```
 
-## Why
+No `npm link`? Use `npm run foundry -- web` from the repository. Prefer the terminal?
 
-- **Different agents are good at different things**, and you can measure it: `foundry calibrate` tests each of your agents on small coding, bug-fixing, research and review tasks (hidden tests, no AI judge) and the planner uses the results.
-- **One agent, many accounts.** Several logins of the same agent (separate quotas) are treated as one agent with several *slots*: work is spread across them and fails over when one runs out.
-- **Safe by construction.** Each run is a separate git worktree and branch; agents run in their own sandboxes and Foundry never turns those off; timeouts, stall detection and the final verdict are plain code, not AI judgement. See the [security model](docs/security.md), including what it does *not* protect.
-- **Simple by default, customisable underneath.** One prompt box in the browser (or one command in the terminal); everything else is optional.
+```bash
+foundry run "Add a search box to the header that filters the product list"
+```
 
-## What you get
+## How a run works
+
+```mermaid
+flowchart LR
+  A([You describe a task]) --> B[Head agent plans]
+  B --> C[Read-only steps<br/>run in parallel]
+  C --> D[Editing steps<br/>one at a time,<br/>a commit per step]
+  D --> E[Foundry runs<br/>your tests]
+  E --> F{All good?}
+  F -- yes --> G([You review the diff<br/>and merge])
+  F -- no --> H[Head adds fix steps<br/>or gives up] --> C
+```
+
+Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, the sandbox settings, the test run and the final verdict are enforced by plain code, not by an AI: the head can plan, but it cannot declare success over failing tests. Details in [How it works](docs/concepts.md).
+
+<p align="center">
+  <img src="docs/images/run-result.png" alt="A finished run: verdict, per-agent steps, and a diff with Merge and Discard buttons" width="900">
+</p>
+
+## Features
 
 | | |
 |---|---|
-| **Browser or terminal** | One engine, two interfaces, switch any time. Live run view with a lane per agent, plan approval, Stop, diff viewer, one-click merge/discard. |
-| **Head-supervised runs** | Plan → parallel research → one-at-a-time edits (a commit per step) → your tests → review → fix rounds if needed. |
-| **Custom agents** | Add any CLI agent with a small [JSON file](docs/agents.md) (no code), including multi-account setups. |
+| **Browser or terminal** | One engine, two interfaces, switch any time. Live lanes per agent, plan approval, Stop, diff viewer, one-click merge/discard. |
+| **Measured, not assumed** | `foundry calibrate` gives each agent small coding, bug-fixing, research and review tasks scored by **hidden tests and known answers, never an AI judge**. The planner uses the results. |
+| **One agent, many accounts** | Several logins of the same agent are *slots* of one agent: work is spread across them, backed off on quota errors, failed over automatically. |
+| **Custom agents, no code** | Add any CLI agent with a small [JSON file](docs/agents.md): text or streaming-JSON output, per-mode flags, model/effort templates, multi-account slots. |
 | **Per-project settings** | A committed [`.foundry.json`](docs/configuration.md#per-project-settings-foundryjson) shares test command, setup and house rules with your team. |
-| **Presets and house rules** | Fast & light / Balanced / Thorough; your conventions added to every agent's instructions. |
-| **First-run help** | `foundry doctor`, an onboarding card with a live "test my agents" button, concrete fixes for every problem. |
-| **Background service** | `foundry service install` (systemd user unit on Linux, launchd agent on macOS). |
+| **Your rules, your pace** | House rules for every agent, per-agent model and effort, presets (Fast & light / Balanced / Thorough), "ask me first" mode. |
+| **Safe by construction** | Isolated worktrees, agents keep their own sandboxes (Foundry never passes a permission-bypass flag), localhost-only interface. Honest limits in the [security model](docs/security.md). |
+| **First-run help** | `foundry doctor`, an onboarding checklist with a live "test my agents" button, a concrete fix for every problem. |
+| **Runs in the background** | `foundry service install` (systemd user unit on Linux, launchd agent on macOS). |
 
-## Documentation
+<p align="center">
+  <img src="docs/images/home.png" alt="The home screen: one prompt box, your team, recent runs" width="900">
+</p>
 
-- [Getting started](docs/getting-started.md)
-- [How it works](docs/concepts.md)
-- [Configuration](docs/configuration.md): settings, presets, `.foundry.json`, calibration, background service
-- [Custom agents](docs/agents.md)
-- [Security model](docs/security.md)
-- [Troubleshooting](docs/troubleshooting.md)
+## Measure your agents
+
+```text
+$ foundry calibrate --full
+✔ claude  code-calc           100%  39s  19/19 hidden checks passed
+✔ codex   bugfix-dates        100%  42s  11/11 hidden checks passed (starter already passed 45%)
+◐ codex   review-subtle        70%  17s  verdict ✗, sort bug ✓, mutation ✓
+✘ codex   review-clean          0%  13s  rejected a correct change ✗
+…
+agent     code     bugfix   research review   avg time
+claude    100%     100%     100%     100%     13s
+codex     100%     100%     93%      43%      28s
+agy       100%     100%     93%      100%     34s
+```
+
+*Output from a real run on the author's machine. Results vary by agent version, model and day, so Foundry averages the three most recent results per task and flags scores as out of date when you change a model.* The planner is told "measured here: …" for each agent and prefers the higher scorer; the fallback plan picks the best-measured agent per role.
+
+## Add your own agent
+
+```json
+{
+  "id": "mycoder",
+  "label": "MyCoder",
+  "detect": "mycoder",
+  "command": ["mycoder", "--yes", "--message", "{prompt}"],
+  "read":  ["--read-only"],
+  "write": ["--allow-edits"],
+  "output": { "format": "text" }
+}
+```
+
+Save it in `~/.config/foundry/agents/`, run `foundry agent check mycoder`, and it joins the team. Commands may not start with a shell, and an agent with no safe read-only mode (`"read": null`) only receives editing steps. Full reference and templates: [Custom agents](docs/agents.md).
 
 ## Commands
 
-```
-foundry                         start in your chosen interface (foundry ui cli|web)
-foundry web                     browser interface
-foundry run "<task>"            one run in the terminal
-foundry doctor | ping           check setup / test each agent
-foundry agents | agent …        list agents / manage custom agents
-foundry calibrate [--full]      measure your agents; `foundry scores` shows the table
-foundry preset|presets|config   customise
-foundry runs | show <id>        history and a run's timeline
-foundry init                    create a .foundry.json for this project
-foundry service …               run in the background
+```text
+foundry web                     browser interface          foundry doctor | ping     check setup / test each agent
+foundry run "<task>"            one run in the terminal    foundry agents | agent …  list agents / manage custom ones
+foundry calibrate [--full]      measure your agents        foundry preset|config     customise
+foundry runs | show <id>        history and timelines      foundry init              create a .foundry.json
+foundry service install         keep running in background foundry ui web|cli        choose the default interface
 ```
 
-## Status
+## Requirements and platform support
 
-| Phase | Scope | State |
-|---|---|---|
-| 0 | Adapters, worktrees, scripted pipeline, CLI | done |
-| 1 | Head agent loop, quota pool, SQLite state | done |
-| 2 | Browser UI (Next.js) | done |
-| 3 | Per-agent model/effort, house rules, presets, calibration | done |
-| 4 | Custom agents, per-project config, onboarding/doctor, background service, docs | **done** |
+| | |
+|---|---|
+| Node.js | 24 or newer |
+| git | 2.17 or newer |
+| Agents | at least one signed-in CLI: Claude Code, Codex, AGY, or a [custom agent](docs/agents.md) |
+| Linux | developed and tested |
+| macOS | should work (no Linux-specific calls; launchd service file) but **untested** |
+| Windows | use WSL2 |
 
-Linux is where it is built and tested. **macOS is untested** (no Linux-only calls are used; the launchd service file is written to spec). Windows: use WSL2.
+## Security in one paragraph
+
+Agents never edit your checkout: they work in a separate branch. They keep their own sandboxes, and Foundry never turns permission checks off. But Foundry is **not** a sandbox for your machine: agents can read what your user can read, your test and setup commands run with your permissions, and custom agents are fully trusted. Only run it on repositories whose tests you would run yourself. Read [the full model](docs/security.md) before using unattended mode on anything important.
 
 ## Known limits
 
-- A slot runs one job at a time, so two parallel steps for the same single-account agent queue.
-- Runs are not resumable: an interrupted run keeps its branch and commits but is not continued.
-- Settings are per machine (plus `.foundry.json` per project), not per user account.
-- Calibration is a sample, not a verdict; the quick set is a sanity check. UI-design quality is not scored.
-- The local interface has no login by design: it only listens on `127.0.0.1`. Don't expose it.
+- Runs are not resumable after Foundry exits (the branch and commits are kept).
+- A slot runs one job at a time, so parallel steps for one single-account agent queue.
+- Calibration is a small sample, not a verdict; UI-design quality is not scored.
+- The local interface has no login by design: it listens on `127.0.0.1` only. Don't expose it.
 
-## Development
+## Contributing
+
+Bug reports, docs, tests, agent recipes and code are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md); for vulnerabilities see [SECURITY.md](SECURITY.md).
 
 ```bash
-npm install
-npm test            # ~125 tests; no real agents needed (fake agents + real subprocesses)
-npm run typecheck   # engine, daemon, CLI and the Next.js app
-npm run foundry -- <command>
+npm install && npm test && npm run typecheck
 ```
 
-Layout: `packages/core` (engine, adapters, pool, store, plan validation, calibration, doctor, project config), `packages/daemon` (dependency-free local HTTP API + event stream), `packages/cli`, `packages/web` (Next.js). The engine is TypeScript run directly by Node (type stripping); `node:sqlite` is used, so there are no native dependencies.
+## License
 
-License: MIT.
+[MIT](LICENSE) © Radhesh Pai

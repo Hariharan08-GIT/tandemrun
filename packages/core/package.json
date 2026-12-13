@@ -1,1 +1,8 @@
-{ "name": "@foundry/core", "version": "0.0.1", "type": "module", "exports": { ".": "./src/index.ts" } }
+{
+  "name": "@foundry/core",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -1,8 +1,8 @@
 {
   "name": "foundry",
   "private": true,
-  "version": "0.4.0",
-  "description": "Foundry: one head agent coordinating many coding agents (Claude Code, AGY, Codex) from a single prompt.",
+  "version": "0.1.0",
+  "description": "Foundry: one prompt, a team of coding agents.",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -22,5 +22,24 @@
   "bin": {
     "foundry": "packages/cli/src/index.ts"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/radheshpai87/foundry-agents.git"
+  },
+  "homepage": "https://github.com/radheshpai87/foundry-agents#readme",
+  "bugs": {
+    "url": "https://github.com/radheshpai87/foundry-agents/issues"
+  },
+  "keywords": [
+    "ai",
+    "coding-agents",
+    "multi-agent",
+    "orchestration",
+    "claude-code",
+    "codex",
+    "cli",
+    "nextjs"
+  ],
+  "author": "Radhesh Pai"
 }

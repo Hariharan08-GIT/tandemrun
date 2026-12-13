@@ -2,14 +2,17 @@
 import { createInterface } from 'node:readline/promises';
 import { startDaemon } from '@foundry/daemon';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  loadRegistry, detectAll, detectSetupCmd, detectTestCmd, loadConfig, runAgent, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
+  loadRegistry, detectAll, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
+  renderLaunchdPlist, renderSystemdUnit, serviceCommands, serviceFile, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
   PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
   type AgentId, type CalibrationProgress, type FoundryConfig, type RunEvent, type Slot, type UiMode,
 } from '@foundry/core';
@@ -48,6 +51,12 @@ const HELP = `${c.b('foundry')} — one head agent coordinating Claude Code, AGY
       model.<agent> | effort.<agent> | rules.global | rules.head | rules.<agent> | strength.<agent>
       (use "" to clear, e.g. foundry config model.claude "")
 
+  foundry doctor                check your setup and tell me what to fix
+  foundry init                  create a .foundry.json for this project (tests, rules)
+  foundry agent list|new|check|remove   manage custom agents (JSON files in ~/.config/foundry/agents)
+  foundry service install|uninstall|status|print   keep Foundry running in the background
+  foundry --version
+
 Tests are auto-detected (npm test, pytest, go test, cargo test, make test); pass --test "<cmd>" to override or --test "" for none.
 Flags: --ui cli|web  override the interface for this run only`;
 
@@ -68,20 +77,10 @@ async function cmdAgents() {
 }
 
 async function cmdPing(all: boolean) {
-  const slots = await slotsByAgent();
-  const cwd = mkdtempSync(join(tmpdir(), 'foundry-ping-'));
-  const jobs: Promise<void>[] = [];
   const reg = loadRegistry();
-  for (const id of reg.ids()) {
-    const list = (slots[id] ?? []).slice(0, all ? undefined : 1);
-    if (!list.length) { console.log(`${c.bad('✘')} ${id}: not installed`); continue; }
-    for (const slot of list) jobs.push((async () => {
-      const r = await runAgent(reg.adapters[id]!, slot, { prompt: 'Reply with exactly: pong', cwd, mode: 'read', timeoutMs: 120_000 });
-      const why = r.rateLimited ? 'out of quota' : r.events.find((e) => e.type === 'error') ? (r.events.find((e) => e.type === 'error') as any).message : r.stderrTail.trim().split('\n').pop();
-      console.log(`${r.ok ? c.ok('✔') : c.bad('✘')} ${slot.id.padEnd(8)} ${(r.durationMs / 1000).toFixed(1)}s  ${r.ok ? c.dim(r.text.slice(0, 40)) : c.bad(String(why ?? 'failed').slice(0, 100))}`);
-    })());
-  }
-  await Promise.all(jobs);
+  const slots = await slotsByAgent();
+  for (const id of reg.ids()) if (!(slots[id]?.length)) console.log(`${c.bad('✘')} ${id}: not installed`);
+  for (const r of await pingAgents(reg, slots, { all })) console.log(`${r.ok ? c.ok('✔') : c.bad('✘')} ${r.slot.padEnd(8)} ${(r.ms / 1000).toFixed(1)}s  ${r.ok ? c.dim(r.detail) : c.bad(r.detail)}`);
 }
 
 const fmtS = (ms: number) => (ms / 1000).toFixed(1) + 's';
@@ -119,13 +118,18 @@ async function confirm(plan: { steps: unknown[] }): Promise<boolean> {
 }
 
 async function cmdRun(task: string, repo: string, test?: string) {
-  const cfg = loadConfig();
+  const reg = loadRegistry();
   const slots = await slotsByAgent();
-  if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "foundry agents".')); process.exit(2); }
+  if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "foundry doctor".')); process.exit(2); }
+  const st = repoStatus(repo);
+  if (!st.isRepo || !st.hasCommit) { console.error(c.bad(`${repo} is not a git project with at least one commit. In the browser, "Set it up for me" fixes this; or run: git init && git add -A && git commit -m init`)); process.exit(2); }
+  const known = { ids: reg.ids(), efforts: reg.efforts() };
+  const rs = resolveRunSettings(withAgents(loadConfig(), reg.adapters), st.root!, { testCmd: test, known });
+  for (const w of rs.project.warnings) console.log(c.dim(`.foundry.json: ${w}`));
   const store = new Store();
-  const testCmd = test === undefined ? detectTestCmd(repo) ?? undefined : test || undefined;
-  console.log(c.dim(`autonomy: ${cfg.autonomy}; tests: ${testCmd ?? 'none found'}${test === undefined && testCmd ? ' (auto-detected)' : ''}; agents work in an isolated git worktree, never on your checkout.\n`));
-  const report = await runTask(cfg, { task, repoDir: repo, testCmd, setupCmd: detectSetupCmd(repo) ?? undefined }, { slots, store, onEvent: render, approve: confirm });
+  const src = { you: '', project: ' (from .foundry.json)', detected: ' (auto-detected)', none: '' }[rs.testSource];
+  console.log(c.dim(`autonomy: ${rs.cfg.autonomy}; tests: ${rs.testCmd ?? 'none found'}${src}; agents work in an isolated git worktree, never on your checkout.\n`));
+  const report = await runTask(rs.cfg, { task, repoDir: st.root!, testCmd: rs.testCmd, setupCmd: rs.setupCmd }, { slots, store, adapters: reg.adapters, onEvent: render, approve: confirm });
   console.log(`\n${report.ok ? c.ok('RESULT: ready for your review') : c.bad('RESULT: needs attention')}  ${c.dim(report.reason)}`);
   for (const s of report.steps) console.log(`  ${s.status === 'done' ? c.ok('✔') : c.bad('✘')} ${s.id.padEnd(4)} ${(s.slot ?? s.agent).padEnd(8)} ${s.mode === 'write' ? 'write' : 'read '} ${c.dim(s.summary.split('\n')[0]!.slice(0, 80))}`);
   if (!report.cancelled) {
@@ -339,12 +343,129 @@ async function cmdCalibrate(full: boolean, only?: string) {
 
 function bad(v: string): never { console.error(c.bad(`invalid value "${v}"`)); process.exit(2); }
 
+
+const portFree = (port: number) => new Promise<boolean>((ok) => { const t = createServer().once('error', () => ok(false)).once('listening', () => t.close(() => ok(true))); t.listen(port, '127.0.0.1'); });
+
+async function cmdDoctor() {
+  const reg = loadRegistry();
+  const store = new Store();
+  const { checks, ready } = runDoctor({ registry: reg, slots: await slotsByAgent(), store });
+  const mark = { ok: c.ok('✔'), warn: '\x1b[33m!\x1b[0m', fail: c.bad('✘'), info: c.dim('·') } as const;
+  const fixes: string[] = []; const optional: string[] = [];
+  for (const k of checks) {
+    console.log(`${mark[k.status]} ${c.b(k.title)}  ${c.dim(k.detail)}`);
+    if (k.fix && k.status !== 'ok') (k.status === 'info' ? optional : fixes).push(`  → ${k.fix}`);
+  }
+  // CLI-only: are the browser ports free (or already ours)?
+  const running = await fetch('http://127.0.0.1:4317/api/health', { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
+  if (running) console.log(`${mark.ok} ${c.b('Foundry is running')}  ${c.dim('http://localhost:4318')}`);
+  else for (const p of [4317, 4318]) if (!(await portFree(p))) { console.log(`${mark.warn} ${c.b(`Port ${p} is in use`)}  ${c.dim('browser mode needs 4317 and 4318')}`); fixes.push(`  → Stop whatever is using port ${p}.`); }
+  if (fixes.length) console.log('\n' + c.b('To fix:') + '\n' + fixes.join('\n'));
+  if (optional.length) console.log('\n' + c.b('Optional:') + '\n' + optional.join('\n'));
+  console.log(ready ? `\n${c.ok('Ready.')} Try: foundry web   (or: foundry run "<what you want built>")` : `\n${c.bad('Not ready yet.')} Fix the items marked ✘ above.`);
+  store.close();
+  process.exit(ready ? 0 : 1);
+}
+
+function shellWords(line: string): string[] {
+  const out: string[] = []; const re = /"([^"]*)"|'([^']*)'|(\S+)/g; let m;
+  while ((m = re.exec(line))) out.push(m[1] ?? m[2] ?? m[3]!);
+  return out;
+}
+
+function cmdAgent(sub: string | undefined, id: string | undefined, command: string | undefined) {
+  const dir = pluginDir();
+  const reg = loadRegistry();
+  switch (sub) {
+    case undefined: case 'list': {
+      for (const aid of reg.ids()) { const a = reg.adapters[aid]!; console.log(`${a.meta.custom ? c.b('custom ') : c.dim('built-in')} ${aid.padEnd(10)} ${a.meta.label}${a.meta.canRead ? '' : c.dim('  (edit-only)')}`); }
+      for (const e of reg.errors) console.log(`${c.bad('✘')} ${e.file}: ${e.error}`);
+      console.log(c.dim(`\ncustom agents live in ${dir}  ·  create one: foundry agent new <id> --command "mytool --prompt {prompt}"`));
+      return;
+    }
+    case 'new': {
+      if (!id || !command) { console.error('usage: foundry agent new <id> --command "<cli> <flags> {prompt}"'); process.exit(2); }
+      const words = shellWords(command);
+      const spec = { id, label: id[0]!.toUpperCase() + id.slice(1), detect: words[0], command: words, promptVia: 'arg', read: null, write: [], output: { format: 'text' }, strengths: 'Describe what this agent is good at: the planner reads this.' };
+      const v = parseAgentSpec(spec);
+      if (!v.ok) { console.error(c.bad(v.error)); process.exit(2); }
+      const file = join(dir, `${id}.json`);
+      if (existsSync(file)) { console.error(c.bad(`${file} already exists`)); process.exit(2); }
+      mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify(spec, null, 2) + '\n');
+      console.log(`created ${c.b(file)}\n`);
+      console.log(`It starts as ${c.b('edit-only')} ("read": null): the planner will only give it steps that change files. If your CLI has a strictly read-only mode,`);
+      console.log(`put its flags in "read" (e.g. ["--sandbox","read-only"]). Then: ${c.b(`foundry agent check ${id}`)}   ·   docs: docs/agents.md`);
+      return;
+    }
+    case 'remove': {
+      if (!id) { console.error('usage: foundry agent remove <id>'); process.exit(2); }
+      const f = findSpecFile(dir, id);
+      if (!f) { console.error(c.bad(`no custom agent "${id}" in ${dir} (built-in agents cannot be removed)`)); process.exit(2); }
+      rmSync(f); console.log(`removed ${f}`); return;
+    }
+    default: console.error('usage: foundry agent list | new <id> --command "…" | check <id> | remove <id>'); process.exit(2);
+  }
+}
+
+async function cmdAgentCheck(id?: string) {
+  if (!id) { console.error('usage: foundry agent check <id>'); process.exit(2); }
+  const reg = loadRegistry();
+  const err = reg.errors.find((e) => e.file === `${id}.json` || e.file === id);
+  if (err) { console.log(`${c.bad('✘')} ${err.file}: ${err.error}`); process.exit(1); }
+  const a = reg.adapters[id];
+  if (!a) { console.error(c.bad(`unknown agent "${id}"`)); process.exit(2); }
+  const slots = await a.detect();
+  console.log(`${c.ok('✔')} definition is valid (${a.meta.canRead ? 'can run read-only' : 'edit-only'})`);
+  if (!slots.length) { console.log(`${c.bad('✘')} the program was not found on PATH`); process.exit(1); }
+  console.log(`${c.ok('✔')} found, ${slots.length} account${slots.length > 1 ? 's' : ''}\n${c.dim('sending one tiny test prompt…')}`);
+  const r = await pingAgents(reg, { [id]: slots }, { all: true, only: id });
+  for (const x of r) console.log(`${x.ok ? c.ok('✔') : c.bad('✘')} ${x.slot} ${(x.ms / 1000).toFixed(1)}s ${x.ok ? c.dim('answered: ' + x.detail) : c.bad(x.detail)}`);
+  process.exit(r.every((x) => x.ok) ? 0 : 1);
+}
+
+function cmdInit(dirArg: string) {
+  const st = repoStatus(dirArg);
+  if (!st.isRepo) { console.error(c.bad('Run this inside a git project.')); process.exit(2); }
+  const file = join(st.root!, '.foundry.json');
+  if (existsSync(file)) { console.error(c.bad(`${file} already exists`)); process.exit(2); }
+  const body = { test: detectTestCmd(st.root!) ?? '', rules: '' };
+  writeFileSync(file, JSON.stringify(body, null, 2) + '\n');
+  console.log(`created ${c.b(file)}\n  test:  command Foundry runs to check the work (auto-detected: ${body.test || 'none found'})\n  rules: house rules for every agent in this project, e.g. "Use TypeScript. Add a test for each fix."\nCommit it so your team shares it. More options: docs/configuration.md`);
+}
+
+function cmdService(sub: string | undefined, dir: string | undefined, dry: boolean) {
+  const platform = process.platform === 'darwin' ? 'darwin' : process.platform === 'linux' ? 'linux' : null;
+  if (!platform) { console.error(c.bad('Background service files are supported on Linux (systemd) and macOS (launchd).')); process.exit(2); }
+  const cliFile = fileURLToPath(import.meta.url);
+  const opts = { node: process.execPath, cli: cliFile, dir: resolve(dir ?? homedir()), path: process.env.PATH ?? '/usr/bin:/bin', logDir: join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'foundry') };
+  const file = serviceFile(platform);
+  const body = platform === 'darwin' ? renderLaunchdPlist(opts) : renderSystemdUnit(opts);
+  const cmds = serviceCommands(platform, file);
+  const run = (list: string[][]) => { for (const [bin, ...args] of list) { const r = spawnSync(bin!, args, { stdio: 'inherit' }); if (r.status !== 0) { console.error(c.bad(`"${[bin, ...args].join(' ')}" failed`)); process.exit(1); } } };
+  switch (sub) {
+    case 'print': console.log(`# ${file}\n${body}\n# then:\n${cmds.enable.map((x) => x.join(' ')).join('\n')}`); return;
+    case 'install':
+      if (dry) { console.log(`would write ${file}\nwould run:\n${cmds.enable.map((x) => '  ' + x.join(' ')).join('\n')}`); return; }
+      mkdirSync(dirname(file), { recursive: true }); mkdirSync(opts.logDir, { recursive: true }); writeFileSync(file, body);
+      console.log(`wrote ${file}`); run(cmds.enable);
+      console.log(`${c.ok('●')} Foundry now starts at login and keeps running in the background → http://localhost:4318\n  default folder: ${opts.dir}  ·  stop it: foundry service uninstall`); return;
+    case 'uninstall':
+      if (dry) { console.log(`would run:\n${cmds.disable.map((x) => '  ' + x.join(' ')).join('\n')}\nwould delete ${file}`); return; }
+      try { run(cmds.disable); } catch { /* not loaded */ }
+      rmSync(file, { force: true }); console.log(`removed ${file}`); return;
+    case 'status': console.log(existsSync(file) ? `installed: ${file}` : 'not installed'); if (existsSync(file) && platform === 'linux') spawnSync('systemctl', ['--user', 'status', SERVICE_NAME_CLI, '--no-pager'], { stdio: 'inherit' }); return;
+    default: console.error('usage: foundry service install|uninstall|status|print [--dir <default folder>] [--dry-run]'); process.exit(2);
+  }
+}
+const SERVICE_NAME_CLI = 'foundry';
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { full: { type: 'boolean' }, agent: { type: 'string' }, ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: { version: { type: 'boolean', short: 'v' }, dir: { type: 'string' }, command: { type: 'string' }, 'dry-run': { type: 'boolean' }, full: { type: 'boolean' }, agent: { type: 'string' }, ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, a, b] = positionals;
+  if (values.version) { console.log(JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'package.json'), 'utf8')).version); return; }
   if (values.help || cmd === 'help') { console.log(HELP); return; }
   switch (cmd) {
     case undefined: case 'start': {
@@ -368,6 +489,10 @@ async function main() {
       return;
     }
     case 'config': return cmdConfig(a, b);
+    case 'doctor': return cmdDoctor();
+    case 'init': return cmdInit(process.cwd());
+    case 'agent': return a === 'check' ? cmdAgentCheck(b) : cmdAgent(a, b, values.command);
+    case 'service': return cmdService(a, values.dir, !!values['dry-run']);
     case 'presets': return cmdPresets();
     case 'preset': return cmdPreset(a);
     case 'scores': { const st = new Store(); printScores(st); st.close(); return; }

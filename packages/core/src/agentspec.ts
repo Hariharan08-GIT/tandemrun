@@ -149,3 +149,11 @@ export function loadSpecs(dir: string): { specs: AgentSpec[]; errors: { file: st
 }
 
 export type { AgentId };
+
+/** Path of the JSON file that defines custom agent `id`, if any. */
+export function findSpecFile(dir: string, id: string): string | null {
+  let files: string[] = [];
+  try { files = readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return null; }
+  for (const f of files) { try { if (JSON.parse(readFileSync(join(dir, f), 'utf8'))?.id === id) return join(dir, f); } catch { /* skip */ } }
+  return null;
+}

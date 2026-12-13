@@ -1,0 +1,41 @@
+import type { Adapter, AgentEvent } from '../types.ts';
+import { tryJson, which, RATE_LIMIT_RE } from '../util.ts';
+
+const READ_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch';
+const WRITE_TOOLS = 'Read,Grep,Glob,Edit,Write,NotebookEdit';
+
+export const claude: Adapter = {
+  id: 'claude',
+  async detect() {
+    return which('claude') ? [{ id: 'claude:1', label: 'Claude Code', prefix: ['claude'] }] : [];
+  },
+  build(slot, o) {
+    const [cmd, ...pre] = slot.prefix;
+    const args = [...pre, '-p', '--output-format', 'stream-json', '--verbose',
+      '--allowedTools', o.mode === 'write' ? WRITE_TOOLS : READ_TOOLS];
+    // Unlisted tools are denied in non-interactive mode, so 'read' can never edit.
+    if (o.mode === 'write') args.push('--permission-mode', 'acceptEdits');
+    if (o.model) args.push('--model', o.model);
+    return { cmd: cmd!, args, stdin: o.prompt };
+  },
+  parse(line) {
+    const j = tryJson(line);
+    if (!j) return [];
+    const out: AgentEvent[] = [];
+    if (j.type === 'system' && j.subtype === 'init' && j.session_id) out.push({ type: 'session', sessionId: j.session_id });
+    else if (j.type === 'assistant') {
+      for (const b of j.message?.content ?? []) if (b.type === 'text' && b.text) out.push({ type: 'text', text: b.text });
+    } else if (j.type === 'rate_limit_event') {
+      const st = j.rate_limit_info?.status;
+      if (st && st !== 'allowed' && st !== 'allowed_warning') out.push({ type: 'rate_limit', detail: String(st) });
+    } else if (j.type === 'result') {
+      const u = j.usage ?? {};
+      out.push({ type: 'usage', inputTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+        outputTokens: u.output_tokens ?? 0, costUsd: j.total_cost_usd });
+      const failed = j.is_error === true || (j.subtype && j.subtype !== 'success');
+      if (failed && RATE_LIMIT_RE.test(String(j.result ?? ''))) out.push({ type: 'rate_limit', detail: String(j.result) });
+      out.push({ type: 'done', ok: !failed, text: typeof j.result === 'string' ? j.result : undefined });
+    }
+    return out;
+  },
+};

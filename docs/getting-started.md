@@ -12,12 +12,10 @@ Foundry runs a team of coding agents (Claude Code, Codex, AGY, or your own) on a
 ## Install
 
 ```bash
-git clone https://github.com/radheshpai87/foundry-agents.git && cd foundry-agents
-npm install
-npm link            # optional: puts the `foundry` command on your PATH
+npm install -g agent-foundry
 ```
 
-Without `npm link`, use `npm run foundry -- <command>` in the repository, or `./packages/cli/src/index.ts <command>`.
+That installs the `foundry` command. To run from source instead (for contributing): `git clone https://github.com/radheshpai87/agent-foundry.git`, then `npm install && npm link` inside it. `npm run foundry -- <command>` also works without linking.
 
 ## 1. Check your setup
 
@@ -39,7 +37,7 @@ If an agent fails here it almost always needs you to sign in once (run it by han
 
 ```bash
 cd ~/my-project          # any git repository with at least one commit
-foundry web              # first run builds the interface (about 30 s), then opens http://localhost:4318
+foundry web              # opens http://localhost:4318
 ```
 
 Type what you want, press **Build it**, watch the team work, then review the diff and press **Merge changes** (or **Discard**). A folder that is not yet a git project gets a "Set it up for me" button.

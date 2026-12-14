@@ -5,8 +5,8 @@ Thanks for helping! Foundry is small enough to read in an afternoon, and contrib
 ## Setup
 
 ```bash
-git clone https://github.com/radheshpai87/foundry-agents.git
-cd foundry-agents
+git clone https://github.com/radheshpai87/agent-foundry.git
+cd agent-foundry
 npm install
 npm test             # no real agents or accounts needed
 npm run typecheck    # engine, daemon, CLI and the Next.js app

@@ -24,4 +24,4 @@ First public release.
 - A slot runs one job at a time.
 - Calibration is a small sample, not a verdict; UI-design quality is not scored.
 
-[0.1.0]: https://github.com/radheshpai87/foundry-agents/releases/tag/v0.1.0
+[0.1.0]: https://github.com/radheshpai87/agent-foundry/releases/tag/v0.1.0

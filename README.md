@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/radheshpai87/foundry-agents/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radheshpai87/foundry-agents/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/radheshpai87/agent-foundry/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radheshpai87/agent-foundry/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Node 24+" src="https://img.shields.io/badge/node-%E2%89%A524-339933.svg">
   <img alt="Linux tested" src="https://img.shields.io/badge/platform-Linux%20(tested)%20%C2%B7%20macOS%20(untested)-lightgrey.svg">
@@ -40,23 +40,22 @@ It does not replace your agents. It coordinates the ones you already use, and me
 You need **Node 24+**, **git**, and at least one coding-agent CLI that is already signed in ([Claude Code](https://claude.com/claude-code), Codex, AGY, or [your own](docs/agents.md)).
 
 ```bash
-git clone https://github.com/radheshpai87/foundry-agents.git
-cd foundry-agents
-npm install
-npm link                  # optional: puts the `foundry` command on your PATH
+npm install -g agent-foundry     # installs the `foundry` command
 
 foundry doctor            # checks your setup and tells you exactly how to fix anything
 foundry ping              # one tiny message to each agent: proves it is signed in and answering
 
 cd ~/my-project           # any git repository with at least one commit
-foundry web               # first run builds the interface (~30 s), then opens http://localhost:4318
+foundry web               # opens http://localhost:4318
 ```
 
-No `npm link`? Use `npm run foundry -- web` from the repository. Prefer the terminal?
+Prefer the terminal?
 
 ```bash
 foundry run "Add a search box to the header that filters the product list"
 ```
+
+Want to hack on Foundry itself? Run it from source: see [CONTRIBUTING](CONTRIBUTING.md).
 
 ## How a run works
 

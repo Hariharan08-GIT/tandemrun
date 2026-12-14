@@ -4,7 +4,7 @@ import { AgentMetaProvider } from '../components/AgentMeta';
 import Header from '../components/Header';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Musterd', description: 'One prompt. A team of coding agents.' };
+export const metadata: Metadata = { title: 'Tandemrun', description: 'One prompt. A team of coding agents.' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

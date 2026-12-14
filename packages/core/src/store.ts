@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS slots(
 export class Store {
   readonly db: DatabaseSync;
 
-  constructor(path: string = join(dataDir(), 'musterd.db')) {
+  constructor(path: string = join(dataDir(), 'tandemrun.db')) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');

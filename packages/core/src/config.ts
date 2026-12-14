@@ -29,8 +29,8 @@ export const EFFORTS: Record<AgentId, string[]> = {
   codex: ['low', 'medium', 'high'],
 };
 
-export interface MusterdConfig {
-  /** Interface. Switchable any time: `musterd ui cli|web`. */
+export interface TandemrunConfig {
+  /** Interface. Switchable any time: `tandemrun ui cli|web`. */
   ui: UiMode;
   /** Which agent is the head/conductor. */
   head: AgentId;
@@ -57,7 +57,7 @@ export interface MusterdConfig {
   useCalibration: boolean;
 }
 
-export const DEFAULTS: MusterdConfig = {
+export const DEFAULTS: TandemrunConfig = {
   ui: 'cli',
   head: 'claude',
   roles: { research: 'codex', build: 'agy', review: 'claude' },
@@ -78,7 +78,7 @@ export const DEFAULTS: MusterdConfig = {
 };
 
 /** Deep-merge saved settings over the defaults so older config files keep working. */
-function withDefaults(raw: any): MusterdConfig {
+function withDefaults(raw: any): TandemrunConfig {
   const d = DEFAULTS;
   return {
     ...d, ...raw,
@@ -89,33 +89,38 @@ function withDefaults(raw: any): MusterdConfig {
   };
 }
 
-/** Musterd was first called Foundry: move an existing folder over once, so nobody loses settings or scores. */
+/** The project used to be called Foundry (briefly Musterd): move an old folder over once, so nobody loses settings or scores. */
+const LEGACY_NAMES = ['foundry', 'musterd'];
 function adoptLegacy(dir: string): string {
-  if (basename(dir) !== 'musterd' || existsSync(dir)) return dir;
-  const old = join(dirname(dir), 'foundry');
-  if (existsSync(old)) { try { renameSync(old, dir); } catch { /* read-only or busy: start fresh */ } }
+  if (basename(dir) !== 'tandemrun' || existsSync(dir)) return dir;
+  for (const name of LEGACY_NAMES) {
+    const old = join(dirname(dir), name);
+    if (!existsSync(old)) continue;
+    try { renameSync(old, dir); } catch { /* read-only or busy: start fresh */ }
+    break;
+  }
   return dir;
 }
 export function configDir(): string {
-  return process.env.MUSTERD_HOME ?? adoptLegacy(join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'musterd'));
+  return process.env.TANDEMRUN_HOME ?? adoptLegacy(join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'tandemrun'));
 }
 export function dataDir(): string {
-  return process.env.MUSTERD_DATA ?? adoptLegacy(join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'musterd'));
+  return process.env.TANDEMRUN_DATA ?? adoptLegacy(join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'tandemrun'));
 }
 const configPath = () => join(configDir(), 'config.json');
 
-export function loadConfig(): MusterdConfig {
+export function loadConfig(): TandemrunConfig {
   try {
     return withDefaults(JSON.parse(readFileSync(configPath(), 'utf8')));
   } catch { return withDefaults({}); }
 }
 
-export function saveConfig(c: MusterdConfig): void {
+export function saveConfig(c: TandemrunConfig): void {
   mkdirSync(dirname(configPath()), { recursive: true });
   writeFileSync(configPath(), JSON.stringify(c, null, 2) + '\n');
 }
 
-export function setConfig(patch: Partial<MusterdConfig>): MusterdConfig {
+export function setConfig(patch: Partial<TandemrunConfig>): TandemrunConfig {
   const next = { ...loadConfig(), ...patch };
   saveConfig(next);
   return next;
@@ -128,10 +133,10 @@ export interface KnownAgents { ids: string[]; efforts: Record<string, string[]> 
 export const BUILTIN_KNOWN: KnownAgents = { ids: BUILTIN_IDS, efforts: EFFORTS };
 
 /** Validate an untrusted config patch (from the browser). Only known keys, sane ranges. */
-export function validateConfigPatch(raw: unknown, current: MusterdConfig, known: KnownAgents = BUILTIN_KNOWN): { ok: true; value: Partial<MusterdConfig> } | { ok: false; error: string } {
+export function validateConfigPatch(raw: unknown, current: TandemrunConfig, known: KnownAgents = BUILTIN_KNOWN): { ok: true; value: Partial<TandemrunConfig> } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'body must be an object' };
   const r = raw as Record<string, unknown>;
-  const out: Partial<MusterdConfig> = {};
+  const out: Partial<TandemrunConfig> = {};
   const num = (k: string, min: number, max: number) => {
     const v = r[k];
     if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error(`${k} must be a number between ${min} and ${max}`);
@@ -205,5 +210,5 @@ export function validateConfigPatch(raw: unknown, current: MusterdConfig, known:
 }
 
 /** Safe accessors: custom agents may not have an entry until they have been configured. */
-export const agentSettings = (cfg: MusterdConfig, id: string): AgentSettings => cfg.agents[id] ?? { model: '', effort: '' };
-export const agentRules = (cfg: MusterdConfig, id: string): string => cfg.instructions.byAgent[id] ?? '';
+export const agentSettings = (cfg: TandemrunConfig, id: string): AgentSettings => cfg.agents[id] ?? { model: '', effort: '' };
+export const agentRules = (cfg: TandemrunConfig, id: string): string => cfg.instructions.byAgent[id] ?? '';

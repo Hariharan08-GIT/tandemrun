@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BENCHMARKS, DEFAULTS, SlotPool, Store, runCalibration, type CalibrationProgress, type MusterdConfig } from '../src/index.ts';
+import { BENCHMARKS, DEFAULTS, SlotPool, Store, runCalibration, type CalibrationProgress, type TandemrunConfig } from '../src/index.ts';
 import { fake, slot, type Ctx } from './helpers.ts';
 
-process.env.MUSTERD_DATA = mkdtempSync(join(tmpdir(), 'fcal-'));
+process.env.TANDEMRUN_DATA = mkdtempSync(join(tmpdir(), 'fcal-'));
 const taskOf = (c: Ctx) => BENCHMARKS.find((b) => c.prompt.startsWith(b.prompt))!;
-const cfg = (): MusterdConfig => structuredClone(DEFAULTS);
+const cfg = (): TandemrunConfig => structuredClone(DEFAULTS);
 
 /** Solves every task correctly. */
 const perfect = (c: Ctx) => {

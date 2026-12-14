@@ -1,16 +1,16 @@
 {
-  "name": "musterd",
+  "name": "tandemrun",
   "private": true,
   "version": "0.1.0",
-  "description": "Musterd: one prompt, a team of coding agents.",
+  "description": "Tandemrun: one prompt, a team of coding agents.",
   "type": "module",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @musterd/web",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @tandemrun/web",
     "test": "node --test packages/core/test/*.test.ts packages/daemon/test/*.test.ts packages/web/test/*.test.ts",
-    "musterd": "node packages/cli/src/index.ts",
+    "tandemrun": "node packages/cli/src/index.ts",
     "build:package": "node scripts/build-package.mjs",
     "smoke:package": "node scripts/smoke-package.mjs"
   },
@@ -23,16 +23,16 @@
     "typescript": "^5.9.0"
   },
   "bin": {
-    "musterd": "packages/cli/src/index.ts"
+    "tandemrun": "packages/cli/src/index.ts"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/radheshpai87/musterd.git"
+    "url": "git+https://github.com/radheshpai87/tandemrun.git"
   },
-  "homepage": "https://github.com/radheshpai87/musterd#readme",
+  "homepage": "https://github.com/radheshpai87/tandemrun#readme",
   "bugs": {
-    "url": "https://github.com/radheshpai87/musterd/issues"
+    "url": "https://github.com/radheshpai87/tandemrun/issues"
   },
   "keywords": [
     "ai",

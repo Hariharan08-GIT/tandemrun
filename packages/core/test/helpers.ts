@@ -40,7 +40,7 @@ export function fake(id: AgentId, handler: (c: Ctx) => Behavior): Adapter {
 export const slot = (id: string): Slot => ({ id, label: id, prefix: ['x'] });
 
 export function makeRepo(): { repo: string; g: (...a: string[]) => string } {
-  const repo = mkdtempSync(join(tmpdir(), 'musterd-repo-'));
+  const repo = mkdtempSync(join(tmpdir(), 'tandemrun-repo-'));
   const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' });
   g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
   writeFileSync(join(repo, 'README.md'), 'hi'); g('add', '-A'); g('commit', '-q', '-m', 'init');

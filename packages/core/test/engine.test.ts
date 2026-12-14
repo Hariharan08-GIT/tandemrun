@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULTS, SlotPool, Store, runTask, type AgentId, type MusterdConfig, type RunEvent } from '../src/index.ts';
+import { DEFAULTS, SlotPool, Store, runTask, type AgentId, type TandemrunConfig, type RunEvent } from '../src/index.ts';
 import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from './helpers.ts';
 
-const cfg = (o: Partial<MusterdConfig> = {}): MusterdConfig => ({ ...DEFAULTS, stallMin: 1, ...o });
+const cfg = (o: Partial<TandemrunConfig> = {}): TandemrunConfig => ({ ...DEFAULTS, stallMin: 1, ...o });
 const isPlan = (c: Ctx) => /Plan the work/.test(c.prompt);
 const isDecide = (c: Ctx) => /Decide what happens next/.test(c.prompt);
 
@@ -54,7 +54,7 @@ test('engine: head plan -> parallel readers -> writer -> review; clean run skips
   assert.equal(r.events.find((e) => e.kind === 'decision' && (e as any).by === 'kernel') !== undefined, true);
   // isolation + per-step commit
   assert.equal(existsSync(join(repo, 'feature.txt')), false);
-  assert.match(g('log', '--format=%s', `${report.branch}`, '-1'), /musterd s3 \(agy\)/);
+  assert.match(g('log', '--format=%s', `${report.branch}`, '-1'), /tandemrun s3 \(agy\)/);
   assert.equal(r.store.getRun(report.id)!.status, 'done');
   assert.equal(r.store.listSteps(report.id).length, 4);
   assert.ok(r.store.listEvents(report.id).length >= 10);
@@ -164,7 +164,7 @@ test('engine: approve mode asks first; declining runs nothing and cleans up', as
   assert.equal(report.cancelled, true);
   assert.equal(asked.steps.length, 1);
   assert.equal(report.steps.length, 0);
-  assert.equal(g('branch', '--list', 'musterd/*').trim(), '', 'branch removed');
+  assert.equal(g('branch', '--list', 'tandemrun/*').trim(), '', 'branch removed');
   assert.equal(r.store.getRun(report.id)!.status, 'cancelled');
 });
 
@@ -202,7 +202,7 @@ test('engine: stopping a run kills its agent, skips the rest, keeps the branch',
   assert.equal(report.ok, false);
   assert.equal(report.steps.find((s) => s.id === 's2')!.status, 'skipped');
   assert.equal(r.store.getRun(report.id)!.status, 'cancelled');
-  assert.match(g('branch', '--list', 'musterd/*'), /musterd\//, 'branch kept');
+  assert.match(g('branch', '--list', 'tandemrun/*'), /tandemrun\//, 'branch kept');
 });
 
 test('engine: setup command runs in the worktree before planning; failure is a warning only', async () => {

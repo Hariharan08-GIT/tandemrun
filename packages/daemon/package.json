@@ -1,11 +1,11 @@
 {
-  "name": "@musterd/daemon",
+  "name": "@tandemrun/daemon",
   "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@musterd/core": "*"
+    "@tandemrun/core": "*"
   }
 }

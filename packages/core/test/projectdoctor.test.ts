@@ -6,19 +6,19 @@ import { join } from 'node:path';
 import { DEFAULTS, Store, loadProjectConfig, loadRegistry, pingAgents, resolveRunSettings, runDoctor, type Registry } from '../src/index.ts';
 import { fake, slot } from './helpers.ts';
 
-process.env.MUSTERD_DATA = mkdtempSync(join(tmpdir(), 'fdoc-'));
+process.env.TANDEMRUN_DATA = mkdtempSync(join(tmpdir(), 'fdoc-'));
 const proj = (files: Record<string, string>) => { const d = mkdtempSync(join(tmpdir(), 'fproj-')); for (const [n, b] of Object.entries(files)) { mkdirSync(join(d, n, '..'), { recursive: true }); writeFileSync(join(d, n), b); } return d; };
 const cfg = () => structuredClone(DEFAULTS);
 
 test('project config: absent file is silent; broken JSON is a warning, not a crash', () => {
   assert.deepEqual(loadProjectConfig(proj({})), { path: null, config: {}, warnings: [] });
-  const bad = loadProjectConfig(proj({ '.musterd.json': '{ nope' }));
+  const bad = loadProjectConfig(proj({ '.tandemrun.json': '{ nope' }));
   assert.deepEqual(bad.config, {}); assert.match(bad.warnings[0]!, /not valid JSON/);
-  assert.match(loadProjectConfig(proj({ '.musterd.json': '[1]' })).warnings[0]!, /must be a JSON object/);
+  assert.match(loadProjectConfig(proj({ '.tandemrun.json': '[1]' })).warnings[0]!, /must be a JSON object/);
 });
 
-test('project config: allowed keys parse; keys that would change how Musterd itself behaves are refused', () => {
-  const r = loadProjectConfig(proj({ '.musterd.json': JSON.stringify({
+test('project config: allowed keys parse; keys that would change how Tandemrun itself behaves are refused', () => {
+  const r = loadProjectConfig(proj({ '.tandemrun.json': JSON.stringify({
     test: 'make check', setup: 'make deps', rules: 'Use tabs.', agentRules: { agy: 'No new deps', ghost: 'x' }, head: 'codex',
     roles: { build: 'claude', review: 'nobody' }, maxRounds: 3, maxParallel: 99,
     autonomy: 'unattended', ui: 'web', agents: { claude: { model: 'x' } }, port: 1,
@@ -28,11 +28,11 @@ test('project config: allowed keys parse; keys that would change how Musterd its
   assert.equal(r.config.maxRounds, 3); assert.equal(r.config.maxParallel, undefined, 'out of range is dropped');
   for (const k of ['autonomy', 'ui', 'agents', 'port']) assert.ok(r.warnings.some((w) => w.includes(`"${k}"`)), `${k} refused`);
   assert.ok(r.warnings.some((w) => /unknown agent "ghost"/.test(w)));
-  assert.match(loadProjectConfig(proj({ '.musterd.json': JSON.stringify({ test: 'a\nb' }) })).warnings[0]!, /one-line command/);
+  assert.match(loadProjectConfig(proj({ '.tandemrun.json': JSON.stringify({ test: 'a\nb' }) })).warnings[0]!, /one-line command/);
 });
 
 test('resolveRunSettings: test precedence is you > project > detected; "" turns tests off; rules and limits merge', () => {
-  const d = proj({ 'package.json': '{"scripts":{"test":"node --test"}}', '.musterd.json': JSON.stringify({ test: 'make check', rules: 'Project rule', agentRules: { agy: 'agy rule' }, maxRounds: 4, roles: { review: 'agy' } }) });
+  const d = proj({ 'package.json': '{"scripts":{"test":"node --test"}}', '.tandemrun.json': JSON.stringify({ test: 'make check', rules: 'Project rule', agentRules: { agy: 'agy rule' }, maxRounds: 4, roles: { review: 'agy' } }) });
   const base = cfg(); base.instructions.global = 'My rule'; base.instructions.byAgent.agy = 'mine';
   const a = resolveRunSettings(base, d);
   assert.deepEqual([a.testCmd, a.testSource], ['make check', 'project']);
@@ -44,7 +44,7 @@ test('resolveRunSettings: test precedence is you > project > detected; "" turns 
   assert.equal(resolveRunSettings(base, d, { testCmd: '' }).testCmd, undefined, 'explicit empty = no tests');
   const detected = resolveRunSettings(base, proj({ 'package.json': '{"scripts":{"test":"node --test"}}' }));
   assert.deepEqual([detected.testCmd, detected.testSource], ['npm test', 'detected']);
-  const off = resolveRunSettings(base, proj({ 'package.json': '{"scripts":{"test":"x"}}', '.musterd.json': '{"test":"","setup":""}' }));
+  const off = resolveRunSettings(base, proj({ 'package.json': '{"scripts":{"test":"x"}}', '.tandemrun.json': '{"test":"","setup":""}' }));
   assert.deepEqual([off.testCmd, off.setupCmd, off.testSource], [undefined, undefined, 'none']);
 });
 
@@ -90,6 +90,6 @@ test('pingAgents: answers per slot, failures are reported with a reason', async 
 });
 
 test('loadRegistry default folder is the user config dir (no plugins there -> built-ins only)', () => {
-  process.env.MUSTERD_HOME = mkdtempSync(join(tmpdir(), 'fhome-'));
+  process.env.TANDEMRUN_HOME = mkdtempSync(join(tmpdir(), 'fhome-'));
   assert.deepEqual(loadRegistry().ids().sort(), ['agy', 'claude', 'codex']);
 });

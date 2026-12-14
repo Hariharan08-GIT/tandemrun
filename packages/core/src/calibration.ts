@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadRegistry, withAgents } from './registry.ts';
 import { benchmarksFor, scoreNormalized, writeFiles, type BenchTask } from './benchmarks.ts';
-import { agentSettings, dataDir, type MusterdConfig } from './config.ts';
+import { agentSettings, dataDir, type TandemrunConfig } from './config.ts';
 import { WRITE_RULES } from './prompts.ts';
 import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
 import { killAgents, runAgent } from './runner.ts';
@@ -34,7 +34,7 @@ export interface CalibrationDeps {
  * adapters as real runs. Results are scored by the kernel (hidden tests / known answers).
  * The agent's configured model + effort are used and recorded, so scores say what was measured.
  */
-export async function runCalibration(cfgIn: MusterdConfig, opts: { mode: 'quick' | 'full'; agents?: AgentId[] }, deps: CalibrationDeps): Promise<CalibrationProgress> {
+export async function runCalibration(cfgIn: TandemrunConfig, opts: { mode: 'quick' | 'full'; agents?: AgentId[] }, deps: CalibrationDeps): Promise<CalibrationProgress> {
   const adaptersMap = deps.adapters ?? loadRegistry().adapters;
   const cfg = withAgents(cfgIn, adaptersMap);
   const pool = deps.pool ?? new SlotPool(deps.slots, deps.store);

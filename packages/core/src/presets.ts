@@ -1,11 +1,11 @@
 import type { AgentId } from './types.ts';
-import { EFFORTS, type MusterdConfig } from './config.ts';
+import { EFFORTS, type TandemrunConfig } from './config.ts';
 
 export interface Preset {
   label: string;
   description: string;
   effort: string | Partial<Record<AgentId, string>>;
-  limits: Pick<MusterdConfig, 'maxParallel' | 'maxRounds' | 'stageTimeoutMin' | 'stallMin'>;
+  limits: Pick<TandemrunConfig, 'maxParallel' | 'maxRounds' | 'stageTimeoutMin' | 'stallMin'>;
 }
 
 export const PRESETS: Record<string, Preset> = {
@@ -30,7 +30,7 @@ const effortFor = (p: Preset, a: AgentId, efforts: Record<string, string[]>) => 
 };
 
 /** Config patch for a preset. Keeps the user's model choices; only effort and limits change. */
-export function presetPatch(name: string, cfg: MusterdConfig, efforts: Record<string, string[]> = EFFORTS): Partial<MusterdConfig> {
+export function presetPatch(name: string, cfg: TandemrunConfig, efforts: Record<string, string[]> = EFFORTS): Partial<TandemrunConfig> {
   const p = PRESETS[name];
   if (!p) throw new Error(`unknown preset "${name}"`);
   const agents = structuredClone(cfg.agents);
@@ -39,7 +39,7 @@ export function presetPatch(name: string, cfg: MusterdConfig, efforts: Record<st
 }
 
 /** Which preset the current settings equal, or null when customised. */
-export function matchingPreset(cfg: MusterdConfig, efforts: Record<string, string[]> = EFFORTS): string | null {
+export function matchingPreset(cfg: TandemrunConfig, efforts: Record<string, string[]> = EFFORTS): string | null {
   for (const [name, p] of Object.entries(PRESETS)) {
     const l = p.limits;
     if (cfg.maxParallel === l.maxParallel && cfg.maxRounds === l.maxRounds && cfg.stageTimeoutMin === l.stageTimeoutMin && cfg.stallMin === l.stallMin &&

@@ -35,14 +35,14 @@ export default function Advanced() {
       </nav>
 
       <section className="card stack" style={{ gap: 18 }}>
-        <h2 style={{ margin: 0 }}>How you use Musterd</h2>
+        <h2 style={{ margin: 0 }}>How you use Tandemrun</h2>
         <div className="grid2">
           <div className="field"><label>Interface</label>
             <div className="seg" role="group" aria-label="Interface">
-              <button className={c.ui === 'cli' ? 'on' : ''} onClick={() => save({ ui: 'cli' }, 'Terminal mode — run `musterd` in a terminal next time')}>Terminal</button>
+              <button className={c.ui === 'cli' ? 'on' : ''} onClick={() => save({ ui: 'cli' }, 'Terminal mode — run `tandemrun` in a terminal next time')}>Terminal</button>
               <button className={c.ui === 'web' ? 'on' : ''} onClick={() => save({ ui: 'web' }, 'Browser mode')}>Browser</button>
             </div>
-            <span className="faint" style={{ fontSize: 12 }}>{c.ui === 'web' ? 'Running `musterd` opens this page.' : 'Running `musterd` asks for your task in the terminal. This page keeps working while Musterd runs.'}</span>
+            <span className="faint" style={{ fontSize: 12 }}>{c.ui === 'web' ? 'Running `tandemrun` opens this page.' : 'Running `tandemrun` asks for your task in the terminal. This page keeps working while Tandemrun runs.'}</span>
           </div>
           <div className="field"><label>When a plan is ready</label>
             <div className="seg" role="group" aria-label="Autonomy">
@@ -84,7 +84,7 @@ export default function Advanced() {
       <section id="custom" className="card stack" style={{ gap: 12 }}>
         <div className="spread"><h2 style={{ margin: 0 }}>Custom agents</h2>
           <button className="btn" onClick={() => api.reloadAgents().then(() => { say('Agents reloaded'); load(); }, (e) => say(e.message, true))}>Reload agents</button></div>
-        <p className="muted" style={{ margin: 0 }}>Any command-line coding agent can join the team with a small JSON file. Create one with <span className="mono">musterd agent new &lt;id&gt; --command "mytool {'{prompt}'}"</span>, then reload here.</p>
+        <p className="muted" style={{ margin: 0 }}>Any command-line coding agent can join the team with a small JSON file. Create one with <span className="mono">tandemrun agent new &lt;id&gt; --command "mytool {'{prompt}'}"</span>, then reload here.</p>
         {state.agents.filter((a) => a.custom).map((a) => (
           <div className="slotrow" key={a.agent} style={{ gridTemplateColumns: '140px 1fr auto' }}>
             <AgentTag agent={a.agent} /><span className="muted" style={{ fontSize: 13 }}>{a.canRead ? 'can plan, research and review' : 'edit-only (cannot run read-only)'}</span>
@@ -134,7 +134,7 @@ export default function Advanced() {
             ))}
           </div>
         ))}
-        <p className="faint" style={{ fontSize: 12, marginBottom: 0 }}>Accounts of the same agent share one brain and differ only in quota. When one runs out, Musterd switches to the next automatically.</p>
+        <p className="faint" style={{ fontSize: 12, marginBottom: 0 }}>Accounts of the same agent share one brain and differ only in quota. When one runs out, Tandemrun switches to the next automatically.</p>
       </section>
     </div>
   );

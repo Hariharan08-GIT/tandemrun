@@ -1,12 +1,12 @@
 {
-  "name": "@musterd/cli",
+  "name": "@tandemrun/cli",
   "version": "0.1.0",
   "type": "module",
   "bin": {
-    "musterd": "./src/index.ts"
+    "tandemrun": "./src/index.ts"
   },
   "dependencies": {
-    "@musterd/core": "*",
-    "@musterd/daemon": "*"
+    "@tandemrun/core": "*",
+    "@tandemrun/daemon": "*"
   }
 }

@@ -7,7 +7,7 @@ import {
   PRESETS, SKILLS, BENCHMARKS, detectAll, initRepo, loadConfig, loadRegistry, matchingPreset, pluginDir, pingAgents, presetPatch,
   removeWorktree, repoStatus, resolveRunSettings, runCalibration, runDoctor, runTask, setConfig, SlotPool, Store, validateConfigPatch, withAgents,
   type AgentId, type CalibrationProgress, type EngineDeps, type Plan, type Registry, type RunEvent, type Slot,
-} from '@musterd/core';
+} from '@tandemrun/core';
 
 export interface DaemonOptions {
   port?: number;
@@ -118,7 +118,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
   // ---------- run lifecycle
   const startRun = (task: string, repoDir: string, testArg: string | undefined, withSetup: boolean) =>
     new Promise<string>((ok, fail) => {
-      // The repository's own .musterd.json (rules, test command, limits) is layered on the user's settings.
+      // The repository's own .tandemrun.json (rules, test command, limits) is layered on the user's settings.
       const rs = resolveRunSettings(cfgNow(), repoDir, { testCmd: testArg, known: known() });
       const cfg = rs.cfg; const testCmd = rs.testCmd;
       const ac = new AbortController();
@@ -216,7 +216,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
       if (!st.isRepo) return send(res, 200, { path: dir, ...st, testCmd: null, setupCmd: null, testSource: 'none', project: null });
       const rs = resolveRunSettings(cfgNow(), st.root!, { known: known() });
       return send(res, 200, { path: dir, ...st, testCmd: rs.testCmd ?? null, setupCmd: rs.setupCmd ?? null, testSource: rs.testSource,
-        project: rs.project.path ? { file: '.musterd.json', warnings: rs.project.warnings, rules: !!rs.project.config.rules } : null });
+        project: rs.project.path ? { file: '.tandemrun.json', warnings: rs.project.warnings, rules: !!rs.project.config.rules } : null });
     }
     if (m === 'POST' && p === '/api/repo/init') {
       const dir = resolve(String((await readJson(req)).path ?? ''));
@@ -292,7 +292,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
         const st = repoStatus(run.repo);
         if (st.dirty) throw new HttpError(409, 'dirty', 'Your project has uncommitted changes. Commit or stash them, then merge.');
         if (!st.branch || st.branch === 'HEAD') throw new HttpError(409, 'detached', 'Your project is not on a branch.');
-        try { git(run.repo, '-c', 'user.name=Musterd', '-c', 'user.email=musterd@localhost', 'merge', '--no-ff', '-m', `Merge Musterd run ${run.id}: ${run.task.slice(0, 60)}`, run.branch); }
+        try { git(run.repo, '-c', 'user.name=Tandemrun', '-c', 'user.email=tandemrun@localhost', 'merge', '--no-ff', '-m', `Merge Tandemrun run ${run.id}: ${run.task.slice(0, 60)}`, run.branch); }
         catch (e: any) {
           try { git(run.repo, 'merge', '--abort'); } catch { /* nothing to abort */ }
           throw new HttpError(409, 'conflict', 'The changes conflict with your current code, so nothing was merged. The branch is kept: ' + run.branch);

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { loadRegistry, withAgents } from './registry.ts';
 import { WRITE_RULES } from './prompts.ts';
-import { agentSettings, dataDir, type MusterdConfig } from './config.ts';
+import { agentSettings, dataDir, type TandemrunConfig } from './config.ts';
 import {
   decisionPrompt, extractJson, fallbackPlan, houseRules, planPrompt, repairPrompt, validateDecision, validatePlan,
   type Decision, type Digest, type Plan, type PlanStep,
@@ -77,7 +77,7 @@ const newId = () => new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14
 const verdictOf = (t: string): 'approve' | 'changes' | null =>
   /^\s*APPROVE\b/i.test(t) ? 'approve' : /^\s*REQUEST_CHANGES\b/i.test(t) ? 'changes' : null;
 
-export async function runTask(cfgIn: MusterdConfig, opts: RunOptions, deps: EngineDeps): Promise<RunReport> {
+export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: EngineDeps): Promise<RunReport> {
   const { store } = deps;
   const adaptersMap = deps.adapters ?? loadRegistry().adapters;
   const cfg = withAgents(cfgIn, adaptersMap);
@@ -212,7 +212,7 @@ export async function runTask(cfgIn: MusterdConfig, opts: RunOptions, deps: Engi
       s.status = 'failed'; s.summary = `failed: ${err}`; s.text = r.result?.text ?? '';
     }
     if (def.mode === 'write') {
-      s.changed = commitAll(wt, `musterd ${def.id} (${def.agent}${s.status === 'done' ? '' : ', failed — partial'}): ${def.goal.slice(0, 60)}`);
+      s.changed = commitAll(wt, `tandemrun ${def.id} (${def.agent}${s.status === 'done' ? '' : ', failed — partial'}): ${def.goal.slice(0, 60)}`);
       refreshChanges();
       // An agent can report success without having edited anything; make that visible to the head, the UI and the CLI.
       if (s.status === 'done' && !s.changed) s.summary = '⚠ reported success but changed no files. ' + s.summary;

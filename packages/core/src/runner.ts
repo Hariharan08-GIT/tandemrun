@@ -15,7 +15,7 @@ export function killAgents(tag: string): void {
 function hookExit() {
   if (hooked) return;
   hooked = true;
-  process.on('exit', killAllAgents); // no orphaned agents if musterd itself dies or is Ctrl-C'd
+  process.on('exit', killAllAgents); // no orphaned agents if tandemrun itself dies or is Ctrl-C'd
 }
 
 /**

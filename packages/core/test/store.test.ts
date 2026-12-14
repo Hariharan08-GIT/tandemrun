@@ -36,7 +36,7 @@ test('store: a run owned by a live process is NOT marked interrupted by another 
   const path = join(mkdtempSync(join(tmpdir(), 'fdb-')), 'f.db');
   const a = new Store(path);
   a.createRun({ id: 'live', task: 't', repo: '/r', branch: 'b', worktree: '/w', base: 'abc', testCmd: 'npm test' });
-  const other = new Store(path); // e.g. `musterd runs` in a second terminal
+  const other = new Store(path); // e.g. `tandemrun runs` in a second terminal
   assert.equal(other.getRun('live')!.status, 'running');
   assert.equal(other.getRun('live')!.base, 'abc');
   // simulate the owner dying: pid that cannot exist

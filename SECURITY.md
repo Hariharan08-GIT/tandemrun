@@ -1,6 +1,6 @@
 # Security policy
 
-Musterd runs coding agents on your machine, so security reports are taken seriously. The threat model, including what Musterd does **not** protect, is described in [docs/security.md](docs/security.md).
+Tandemrun runs coding agents on your machine, so security reports are taken seriously. The threat model, including what Tandemrun does **not** protect, is described in [docs/security.md](docs/security.md).
 
 ## Reporting a vulnerability
 
@@ -10,4 +10,4 @@ Include what you found, how to reproduce it, and the impact you expect. Please d
 
 ## Supported versions
 
-Musterd is pre-1.0. Fixes are made on the latest release only.
+Tandemrun is pre-1.0. Fixes are made on the latest release only.

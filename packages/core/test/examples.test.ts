@@ -19,9 +19,9 @@ test('every example agent file in examples/agents is a valid agent definition', 
 
 test('the example project config is accepted without warnings', () => {
   const tmp = join(root, 'examples');
-  const r = loadProjectConfig(tmp); // looks for examples/.musterd.json -> not there; load the sample by copying its content
+  const r = loadProjectConfig(tmp); // looks for examples/.tandemrun.json -> not there; load the sample by copying its content
   assert.equal(r.path, null);
-  const sample = JSON.parse(readFileSync(join(root, 'examples', 'musterd.json'), 'utf8'));
+  const sample = JSON.parse(readFileSync(join(root, 'examples', 'tandemrun.json'), 'utf8'));
   assert.deepEqual(Object.keys(sample).sort(), ['agentRules', 'maxRounds', 'rules', 'setup', 'test']);
 });
 

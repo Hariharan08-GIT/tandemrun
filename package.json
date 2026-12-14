@@ -10,14 +10,17 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @foundry/web",
     "test": "node --test packages/core/test/*.test.ts packages/daemon/test/*.test.ts packages/web/test/*.test.ts",
-    "foundry": "node packages/cli/src/index.ts"
+    "foundry": "node packages/cli/src/index.ts",
+    "build:package": "node scripts/build-package.mjs",
+    "smoke:package": "node scripts/smoke-package.mjs"
   },
   "engines": {
     "node": ">=24"
   },
   "devDependencies": {
-    "typescript": "^5.9.0",
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.0"
   },
   "bin": {
     "foundry": "packages/cli/src/index.ts"
@@ -25,11 +28,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/radheshpai87/foundry-agents.git"
+    "url": "git+https://github.com/radheshpai87/agent-foundry.git"
   },
-  "homepage": "https://github.com/radheshpai87/foundry-agents#readme",
+  "homepage": "https://github.com/radheshpai87/agent-foundry#readme",
   "bugs": {
-    "url": "https://github.com/radheshpai87/foundry-agents/issues"
+    "url": "https://github.com/radheshpai87/agent-foundry/issues"
   },
   "keywords": [
     "ai",

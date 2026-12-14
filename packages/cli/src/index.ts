@@ -34,7 +34,7 @@ const c = { dim: (s: string) => `\x1b[2m${s}\x1b[0m`, b: (s: string) => `\x1b[1m
 const HELP = `${c.b('foundry')} — one head agent coordinating Claude Code, AGY and Codex
 
   foundry                       start in your chosen interface (cli or web)
-  foundry web [--no-open]       start the browser interface (builds it on first run)
+  foundry web [--no-open]       start the browser interface
   foundry run "<task>"          plan with the head agent and run   [--test "<cmd>"] [--repo <dir>]
   foundry agents                show detected agents and AGY account slots
   foundry pool [reset [slot]]   slot health: cooldowns, usage; reset clears them
@@ -195,15 +195,17 @@ const API_PORT = 4317, WEB_PORT = 4318;
 const up = async (url: string) => { try { return (await fetch(url, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } };
 
 async function cmdWeb(open: boolean) {
-  const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
-  if (!existsSync(join(webDir, 'package.json'))) { console.error(c.bad('The web interface is not installed (packages/web missing).')); process.exit(1); }
+  const webDir = findWebDir();
+  if (!webDir) { console.error(c.bad('The web interface is missing from this install. Reinstall Foundry (npm install -g agent-foundry).')); process.exit(1); }
+  const packaged = !existsSync(join(webDir, 'app')); // an installed package ships the prebuilt UI, not its sources
   const url = `http://localhost:${WEB_PORT}`;
   const alreadyApi = await up(`http://127.0.0.1:${API_PORT}/api/health`);
   const alreadyWeb = await up(`http://127.0.0.1:${WEB_PORT}/`);
   if (alreadyApi && alreadyWeb) { console.log(`Foundry is already running → ${c.b(url)}`); if (open) openBrowser(url); return; }
   if (alreadyApi || alreadyWeb) { console.error(c.bad(`Port ${alreadyApi ? API_PORT : WEB_PORT} is in use by something else. Stop it and try again.`)); process.exit(1); }
 
-  const stale = webBuildState(webDir);
+  const stale = packaged ? (existsSync(join(webDir, '.next', 'BUILD_ID')) ? 'fresh' : 'missing') : webBuildState(webDir);
+  if (stale === 'missing' && packaged) { console.error(c.bad('The prebuilt interface is missing from this install. Reinstall Foundry.')); process.exit(1); }
   if (stale !== 'fresh') {
     console.log(c.b(stale === 'missing' ? 'First run:' : 'Update found:') + ' building the interface (about 30 seconds)…');
     const b = spawnSync('npm', ['run', 'build', '-w', '@foundry/web'], { cwd: resolve(webDir, '..', '..'), stdio: 'inherit' });
@@ -231,6 +233,24 @@ async function cmdWeb(open: boolean) {
 }
 
 /** The built UI is stale if any source file is newer than the build. */
+/** The UI lives at <package>/web when installed, and at packages/web in a source checkout. */
+function findWebDir(): string | null {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const rel of [['..', 'web'], ['..', '..', 'web']]) {
+    const dir = resolve(here, ...rel);
+    if (existsSync(join(dir, 'package.json'))) return dir;
+  }
+  return null;
+}
+
+function ownVersion(): string {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 5; i++, dir = dirname(dir)) {
+    try { const v = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version; if (v) return v; } catch { /* keep walking up */ }
+  }
+  return 'unknown';
+}
+
 function webBuildState(webDir: string): 'missing' | 'stale' | 'fresh' {
   const stamp = join(webDir, '.next', 'BUILD_ID');
   if (!existsSync(stamp)) return 'missing';
@@ -465,7 +485,7 @@ async function main() {
     options: { version: { type: 'boolean', short: 'v' }, dir: { type: 'string' }, command: { type: 'string' }, 'dry-run': { type: 'boolean' }, full: { type: 'boolean' }, agent: { type: 'string' }, ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [cmd, a, b] = positionals;
-  if (values.version) { console.log(JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'package.json'), 'utf8')).version); return; }
+  if (values.version) { console.log(ownVersion()); return; }
   if (values.help || cmd === 'help') { console.log(HELP); return; }
   switch (cmd) {
     case undefined: case 'start': {

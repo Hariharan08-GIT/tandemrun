@@ -32,6 +32,12 @@ jobs:
       - run: npm run build:package
       - run: npm run smoke:package
       - name: Publish
-        run: npm publish build/package --access public --provenance
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if npm view "agent-foundry@$v" version >/dev/null 2>&1; then
+            echo "agent-foundry@$v is already on npm; nothing to publish."
+          else
+            npm publish build/package --access public --provenance
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

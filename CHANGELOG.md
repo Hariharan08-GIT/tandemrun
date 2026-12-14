@@ -2,7 +2,7 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
 ### Changed
 - **A new look.** The whole interface is redesigned: quiet near-black surfaces, one warm accent that only ever means "something is alive right now", a serif display face with Geist for text (self-hosted, no network needed), and a run page built around a vertical rail of steps with a strip showing what each agent is doing. Step summaries are cleaned up (no raw markdown or internal paths), long text clamps instead of stretching the page, and every screen passes an automated accessibility audit (axe, WCAG A/AA) with no violations. Fixed: wide content no longer makes the page scroll sideways on phones; form fields on Advanced are now properly labelled.
@@ -37,5 +37,6 @@ First public release.
 - A slot runs one job at a time.
 - Calibration is a small sample, not a verdict; UI-design quality is not scored.
 
+[0.3.0]: https://github.com/radheshpai87/tandemrun/releases/tag/v0.3.0
 [0.2.0]: https://github.com/radheshpai87/tandemrun/releases/tag/v0.2.0
 [0.1.0]: https://github.com/radheshpai87/tandemrun/releases/tag/v0.1.0

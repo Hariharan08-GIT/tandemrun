@@ -46,9 +46,9 @@ export default function Health({ compact, onReady }: { compact?: boolean; onRead
         </div></div>
       )}
       <div className="row">
-        <button className="btn" onClick={test} disabled={pinging || !doc.checks.some((c) => c.id.startsWith('agent:') && c.status === 'ok')}>{pinging ? 'Asking each agent…' : 'Test my agents'}</button>
+        <button className="btn" onClick={test} disabled={pinging || !doc.checks.some((c) => c.id.startsWith('agent:') && c.status === 'ok')}>{pinging ? 'Asking each agent…' : 'Test My Agents'}</button>
         <span className="faint" style={{ fontSize: 13 }}>Sends one tiny message to every agent and account to confirm it is signed in and answering.</span>
-        <button className="btn ghost" onClick={load}>Re-check</button>
+        <button className="btn ghost" onClick={load}>Re-Check</button>
       </div>
       {ping && (
         <div className="card" style={{ padding: 12 }}>

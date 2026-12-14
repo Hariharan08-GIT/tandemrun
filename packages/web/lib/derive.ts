@@ -156,3 +156,39 @@ export function parseDiff(diff: string): DiffFile[] {
   }
   return files;
 }
+
+/**
+ * Agent replies are markdown written for a terminal. For a compact card: turn [text](file:///…) links into their text,
+ * drop Tandemrun's internal worktree paths, strip emphasis/backtick marks and collapse whitespace.
+ */
+export function plainText(s: string): string {
+  return s
+    .replace(/\[([^\]]+)\]\((?:file|https?):[^)]*\)/g, '$1')
+    .replace(/\S*\.tandemrun\/worktrees\/[\w-]+\/?/g, '')
+    .replace(/\*\*|`/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export interface AgentState {
+  agent: AgentId;
+  /** working = a step is running now; waiting = has steps queued; done = all its steps finished; failed = one of them failed. */
+  state: 'working' | 'waiting' | 'done' | 'failed';
+  /** What it is doing right now (the latest activity of a running step). */
+  now?: string;
+  done: number; total: number;
+}
+
+/** One entry per agent that has steps, in plan order. */
+export function agentStates(st: RunState): AgentState[] {
+  const order = [...new Set(st.steps.map((s) => s.agent))];
+  return order.map((agent) => {
+    const mine = st.steps.filter((s) => s.agent === agent);
+    const running = mine.find((s) => s.status === 'running');
+    const done = mine.filter((s) => s.status === 'done').length;
+    const state: AgentState['state'] = running ? 'working' : mine.some((s) => s.status === 'failed') ? 'failed'
+      : mine.every((s) => s.status === 'done' || s.status === 'skipped') ? 'done' : 'waiting';
+    return { agent, state, now: running?.activity[running.activity.length - 1]?.label, done, total: mine.length };
+  });
+}

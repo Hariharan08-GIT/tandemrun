@@ -29,33 +29,41 @@ export default function Advanced() {
   return (
     <div className="stack" style={{ paddingTop: 20 }}>
       {toast}
-      <div><h1 style={{ fontSize: 30 }}>Advanced</h1><p className="muted" style={{ margin: '6px 0 0' }}>You never have to touch these. Every change saves instantly and applies to the next run.</p></div>
+      <div style={{ display: 'grid', gap: 10 }}><h1 className="title">Advanced</h1><p className="lede" style={{ fontSize: 15.5 }}>You never have to touch these. Every change saves instantly and applies to the next run.</p></div>
       <nav className="subnav" aria-label="Sections">
-        {[['health', 'Health'], ['presets', 'Presets'], ['team', 'Your team'], ['custom', 'Custom agents'], ['rules', 'House rules'], ['calibration', 'Calibration'], ['limits', 'Limits'], ['accounts', 'Accounts']].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
+        {[['health', 'Health'], ['presets', 'Presets'], ['team', 'Your Team'], ['custom', 'Custom Agents'], ['rules', 'House Rules'], ['calibration', 'Calibration'], ['limits', 'Limits'], ['accounts', 'Accounts']].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
       </nav>
 
       <section className="card stack" style={{ gap: 18 }}>
-        <h2 style={{ margin: 0 }}>How you use Tandemrun</h2>
+        <h2 style={{ margin: 0 }}>How You Use Tandemrun</h2>
         <div className="grid2">
-          <div className="field"><label>Interface</label>
+          <div className="field"><span className="lbl">Interface</span>
             <div className="seg" role="group" aria-label="Interface">
               <button className={c.ui === 'cli' ? 'on' : ''} onClick={() => save({ ui: 'cli' }, 'Terminal mode — run `tandemrun` in a terminal next time')}>Terminal</button>
               <button className={c.ui === 'web' ? 'on' : ''} onClick={() => save({ ui: 'web' }, 'Browser mode')}>Browser</button>
             </div>
             <span className="faint" style={{ fontSize: 12 }}>{c.ui === 'web' ? 'Running `tandemrun` opens this page.' : 'Running `tandemrun` asks for your task in the terminal. This page keeps working while Tandemrun runs.'}</span>
           </div>
-          <div className="field"><label>When a plan is ready</label>
+          <div className="field"><span className="lbl">When a plan is ready</span>
             <div className="seg" role="group" aria-label="Autonomy">
               <button className={c.autonomy === 'unattended' ? 'on' : ''} onClick={() => save({ autonomy: 'unattended' })}>Just run it</button>
               <button className={c.autonomy === 'approve' ? 'on' : ''} onClick={() => save({ autonomy: 'approve' })}>Ask me first</button>
             </div>
-            <span className="faint" style={{ fontSize: 12 }}>Either way, agents only ever work on a separate branch — your files change only when you press Merge.</span>
+            <span className="faint" style={{ fontSize: 12 }}>Either way, agents work on a separate branch, away from your files.</span>
+          </div>
+          <div className="field"><span className="lbl">Finished work goes into your project</span>
+            <div className="seg" role="group" aria-label="Merge finished work">
+              <button className={c.autoMerge === 'never' ? 'on' : ''} onClick={() => save({ autoMerge: 'never' })}>Ask Me First</button>
+              <button className={c.autoMerge === 'new' ? 'on' : ''} onClick={() => save({ autoMerge: 'new' })}>New Projects</button>
+              <button className={c.autoMerge === 'always' ? 'on' : ''} onClick={() => save({ autoMerge: 'always' })}>Always</button>
+            </div>
+            <span className="faint" style={{ fontSize: 12 }}>{c.autoMerge === 'always' ? 'Every successful run is merged for you (skipped if you have uncommitted changes).' : c.autoMerge === 'never' ? 'You review the changes and press Merge Changes yourself.' : 'A brand-new, empty project gets its files straight away. Existing projects wait for your review.'}</span>
           </div>
         </div>
       </section>
 
       <section id="health" className="card stack" style={{ gap: 14 }}>
-        <h2 style={{ margin: 0 }}>Health check</h2>
+        <h2 style={{ margin: 0 }}>Health Check</h2>
         <Health />
       </section>
 
@@ -65,7 +73,7 @@ export default function Advanced() {
       </section>
 
       <section id="team" className="stack" style={{ gap: 14 }}>
-        <div className="spread"><h2 style={{ margin: 0 }}>Your team</h2>
+        <div className="spread"><h2 style={{ margin: 0 }}>Your Team</h2>
           <div className="row" style={{ gap: 12 }}>
             <AgentSelect agents={state.agents} needsRead label="Head agent" value={c.head} onChange={(a) => save({ head: a })} />
           </div></div>
@@ -82,8 +90,8 @@ export default function Advanced() {
       </section>
 
       <section id="custom" className="card stack" style={{ gap: 12 }}>
-        <div className="spread"><h2 style={{ margin: 0 }}>Custom agents</h2>
-          <button className="btn" onClick={() => api.reloadAgents().then(() => { say('Agents reloaded'); load(); }, (e) => say(e.message, true))}>Reload agents</button></div>
+        <div className="spread"><h2 style={{ margin: 0 }}>Custom Agents</h2>
+          <button className="btn" onClick={() => api.reloadAgents().then(() => { say('Agents reloaded'); load(); }, (e) => say(e.message, true))}>Reload Agents</button></div>
         <p className="muted" style={{ margin: 0 }}>Any command-line coding agent can join the team with a small JSON file. Create one with <span className="mono">tandemrun agent new &lt;id&gt; --command "mytool {'{prompt}'}"</span>, then reload here.</p>
         {state.agents.filter((a) => a.custom).map((a) => (
           <div className="slotrow" key={a.agent} style={{ gridTemplateColumns: '140px 1fr auto' }}>
@@ -97,7 +105,7 @@ export default function Advanced() {
       </section>
 
       <section id="rules" className="card stack" style={{ gap: 18 }}>
-        <h2 style={{ margin: 0 }}>House rules</h2>
+        <h2 style={{ margin: 0 }}>House Rules</h2>
         <AutoText label="For every agent, every step" value={c.instructions.global} max={4000} rows={4} placeholder="e.g. Use TypeScript. Follow the existing code style. Add a test for every bug fix. Never edit files under /vendor." hint="Added to each step’s instructions." onSave={(v) => save({ instructions: { global: v } })} />
         <AutoText label="For the head agent’s planning and decisions" value={c.instructions.head} max={2000} rows={3} placeholder="e.g. Keep plans to 4 steps or fewer. Always finish with a review step."
           hint="Only the planner sees this." onSave={(v) => save({ instructions: { head: v } })} />
@@ -120,7 +128,7 @@ export default function Advanced() {
       </section>
 
       <section id="accounts" className="card">
-        <div className="spread"><h2 style={{ margin: 0 }}>Accounts</h2><button className="btn ghost" onClick={async () => { await api.resetPool(); say('Cooldowns cleared'); load(); }}>Clear all cooldowns</button></div>
+        <div className="spread"><h2 style={{ margin: 0 }}>Accounts</h2><button className="btn ghost" onClick={async () => { await api.resetPool(); say('Cooldowns cleared'); load(); }}>Clear All Cooldowns</button></div>
         {state.agents.map((a) => (
           <div key={a.agent} style={{ marginTop: 16 }}>
             <div className="row"><AgentTag agent={a.agent} /><span className="faint" style={{ fontSize: 13 }}>{a.installed ? `${a.slots.length} ${a.slots.length === 1 ? 'account' : 'accounts'}` : 'not installed'}</span></div>

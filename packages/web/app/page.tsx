@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type AppState, type RepoInfo, type RunRow } from '../lib/api';
 import { AgentTag, StatusPill, ago } from '../components/bits';
 import Health from '../components/Health';
+import { IconAlert, IconCheck, IconFolder } from '../components/icons';
 
 const EXAMPLES = ['Add a dark mode toggle', 'Write tests for the utils folder', 'Fix the failing login test', 'Add pagination to the users API'];
 
@@ -63,80 +64,78 @@ export default function Home() {
 
   return (
     <div className="stack">
-      <section className="hero">
-        <h1>What do you want built?</h1>
-        <p>Describe it in plain words. A team of coding agents plans it, builds it, checks it, and hands you a finished branch to review.</p>
+      <section className="hero" aria-labelledby="ask-title">
+        <h1 id="ask-title">What shall we <i>build</i> today?</h1>
+        <p className="lede">Describe it in plain words. A team of coding agents plans it, builds it, checks it, and hands you the finished work to review.</p>
 
-        {offline && <div className="banner bad"><span><b>Tandemrun isn’t running.</b> {offline}</span></div>}
+        {offline && <div className="banner bad" role="alert"><span><b>Tandemrun isn’t running.</b> {offline}</span></div>}
         {noAgents && <div className="banner warn"><span><b>No coding agents found.</b> Install Claude Code, Codex or AGY, then reload.</span></div>}
 
         {showOnboarding && (
-          <div className="card stack" style={{ gap: 14, borderColor: ready === false ? 'rgba(242,193,78,.5)' : 'var(--line2)' }}>
-            <div className="spread"><div><b style={{ fontSize: 17 }}>{ready === false ? 'Let’s get you set up' : 'Welcome — everything looks ready'}</b>
-              <div className="muted" style={{ fontSize: 14 }}>{ready === false ? 'Fix the items below, then you’re good to go.' : 'Quick check of your agents before the first run.'}</div></div>
-              {ready === true && <button className="btn ghost" onClick={() => { localStorage.setItem('tandemrun.onboarded', '1'); setDismissed(true); }}>Hide this</button>}</div>
+          <div className="card stack" style={{ gap: 16, borderColor: ready === false ? 'var(--warn-line)' : undefined }}>
+            <div className="spread"><div><h2 className="big">{ready === false ? 'Let’s get you set up' : 'Welcome — all set'}</h2>
+              <p className="muted" style={{ marginTop: 4 }}>{ready === false ? 'Fix the items below, then you’re good to go.' : 'A quick check of your agents before the first run.'}</p></div>
+              {ready === true && <button className="btn ghost" onClick={() => { localStorage.setItem('tandemrun.onboarded', '1'); setDismissed(true); }}>Hide This</button>}</div>
             <Health compact onReady={setReady} />
           </div>
         )}
 
-        <div className="ask">
-          <textarea ref={box} value={task} onChange={(e) => setTask(e.target.value)} placeholder="e.g. Add a search box to the header that filters the product list"
+        <div className="composer">
+          <textarea ref={box} name="task" autoComplete="off" value={task} onChange={(e) => setTask(e.target.value)} placeholder="Add a search box to the header that filters the product list…"
             onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') go(); }} aria-label="What do you want built?" />
-          <div className="ask-foot">
+          <div className="composer-foot">
             <div className="chips">
               {editRepo
-                ? <span className="chip"><input autoFocus value={repo} onChange={(e) => setRepo(e.target.value)} onBlur={() => setEditRepo(false)} onKeyDown={(e) => e.key === 'Enter' && setEditRepo(false)} aria-label="Project folder" /></span>
-                : <button className="chip" onClick={() => setEditRepo(true)} title="Change project folder">📁 <b>{repo || '…'}</b></button>}
+                ? <span className="chip"><IconFolder /><input autoFocus name="folder" autoComplete="off" spellCheck={false} value={repo} onChange={(e) => setRepo(e.target.value)} onBlur={() => setEditRepo(false)} onKeyDown={(e) => e.key === 'Enter' && setEditRepo(false)} aria-label="Project folder" /></span>
+                : <button className="chip" onClick={() => setEditRepo(true)} title="Change project folder"><IconFolder /><b translate="no">{repo || '…'}</b></button>}
               {info?.isRepo && (editTests
-                ? <span className="chip"><input autoFocus placeholder="test command (blank = none)" value={testCmd ?? info.testCmd ?? ''} onChange={(e) => setTestCmd(e.target.value)} onBlur={() => setEditTests(false)} onKeyDown={(e) => e.key === 'Enter' && setEditTests(false)} aria-label="Test command" /></span>
-                : <button className="chip" onClick={() => setEditTests(true)} title={info.testSource === 'project' ? 'From this project’s .tandemrun.json' : info.testSource === 'detected' ? 'Auto-detected' : 'How Tandemrun checks the work'}>✓ Tests: <b>{effectiveTests ?? 'none found'}</b>{testCmd === null && info.testSource === 'project' && <span className="tag">.tandemrun.json</span>}</button>)}
-              {info?.project?.warnings?.length ? <span className="chip" title={info.project.warnings.join('\n')} style={{ color: 'var(--warn)' }}>⚠ .tandemrun.json: {info.project.warnings.length} note{info.project.warnings.length > 1 ? 's' : ''}</span> : null}
-              {info?.isRepo && info.dirty && <span className="chip" title="Your own uncommitted changes are never touched">● uncommitted changes (safe)</span>}
+                ? <span className="chip"><IconCheck /><input autoFocus name="tests" autoComplete="off" spellCheck={false} placeholder="Test command (blank = none)…" value={testCmd ?? info.testCmd ?? ''} onChange={(e) => setTestCmd(e.target.value)} onBlur={() => setEditTests(false)} onKeyDown={(e) => e.key === 'Enter' && setEditTests(false)} aria-label="Test command" /></span>
+                : <button className="chip" onClick={() => setEditTests(true)} title={info.testSource === 'project' ? 'From this project’s .tandemrun.json' : info.testSource === 'detected' ? 'Auto-detected' : 'How Tandemrun checks the work'}><IconCheck />Tests <b translate="no">{effectiveTests ?? 'none found'}</b>{testCmd === null && info.testSource === 'project' && <span className="tag">.tandemrun.json</span>}</button>)}
+              {info?.project?.warnings?.length ? <span className="chip" title={info.project.warnings.join('\n')} style={{ color: 'var(--warn)' }}><IconAlert />.tandemrun.json: {info.project.warnings.length} note{info.project.warnings.length > 1 ? 's' : ''}</span> : null}
+              {info?.isRepo && info.dirty && <span className="chip" title="Your own uncommitted changes are never touched">Uncommitted changes · safe</span>}
             </div>
-            <button className="btn primary" disabled={!task.trim() || busy || !!offline || noAgents || !!needsSetup} onClick={go}>{busy ? 'Starting…' : 'Build it'} <span style={{ opacity: .6, fontWeight: 500, fontSize: 12 }}>⌘↵</span></button>
+            <button className="btn primary" disabled={!task.trim() || busy || !!offline || noAgents || !!needsSetup} onClick={go}>{busy ? 'Starting…' : 'Build It'} <span className="kbd" aria-hidden="true">⌘&nbsp;↵</span></button>
           </div>
         </div>
 
         {needsSetup && (
           <div className="banner warn">
             <span><b>{info!.isRepo ? 'This project has no commits yet.' : 'This folder isn’t a git project yet.'}</b> Tandemrun works on a safe copy and needs git to do that. It will save what’s here as a first snapshot.</span>
-            <button className="btn" onClick={setup} disabled={busy}>Set it up for me</button>
+            <button className="btn" onClick={setup} disabled={busy}>Set It Up for Me</button>
           </div>
         )}
-        {info && !info.exists && <div className="err">That folder doesn’t exist.</div>}
+        {info && !info.exists && <div className="err" role="alert">That folder doesn’t exist.</div>}
         {error && <div className="err" role="alert">{error}</div>}
 
-        <div className="chips">{EXAMPLES.map((x) => <button key={x} className="chip" onClick={() => { setTask(x); box.current?.focus(); }}>{x}</button>)}</div>
+        <div className="try"><span>Try</span>{EXAMPLES.map((x) => <button key={x} onClick={() => { setTask(x); box.current?.focus(); }}>{x}</button>)}</div>
       </section>
 
-      <section>
-        <h2>Your team</h2>
-        <div className="row" style={{ gap: 12, alignItems: 'stretch' }}>
+      <section aria-labelledby="team-h">
+        <h2 id="team-h" style={{ marginBottom: 14 }}>Your Team</h2>
+        <div className="team-strip">
           {state?.agents.map((a) => {
             const ready = a.slots.filter((s) => !s.cooldownUntil).length;
             return (
-              <Link href="/advanced" key={a.agent} className="card" style={{ padding: '12px 16px', minWidth: 190, opacity: a.installed ? 1 : .5 }}>
-                <div className="spread"><AgentTag agent={a.agent} />{a.agent === state.config.head && <span className="pill">head</span>}{!a.canRead && a.installed && <span className="pill warn">edit-only</span>}</div>
-                <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-                  {a.installed ? (a.slots.length > 1 ? `${ready} of ${a.slots.length} accounts ready` : 'ready') : 'not installed'}
-                </div>
+              <Link href="/advanced" key={a.agent} className={`tile ${a.installed ? '' : 'off'}`}>
+                <div className="top"><AgentTag agent={a.agent} /><span className="row" style={{ gap: 6 }}>{a.agent === state.config.head && <span className="pill">head</span>}{!a.canRead && a.installed && <span className="pill warn">edit-only</span>}</span></div>
+                <span className="sub">{a.installed ? (a.slots.length > 1 ? `${ready} of ${a.slots.length} accounts ready` : 'Ready') : 'Not installed'}</span>
               </Link>
             );
           })}
-          {state && missing.length === 0 && <span className="faint" style={{ fontSize: 13 }}>Mode: {state.config.autonomy === 'approve' ? 'asks before running' : 'runs on its own'}</span>}
         </div>
+        {state && missing.length === 0 && <p className="faint" style={{ fontSize: 13, marginTop: 12 }}>{state.config.autonomy === 'approve' ? 'Asks before running a plan.' : 'Runs on its own.'} {state.config.autoMerge === 'always' ? 'Merges finished work automatically.' : state.config.autoMerge === 'new' ? 'New projects get their files automatically.' : 'Finished work waits for your review.'}</p>}
       </section>
 
-      <section>
-        <h2>Recent</h2>
+      <section aria-labelledby="recent-h">
+        <h2 id="recent-h" style={{ marginBottom: 14 }}>Recent Runs</h2>
         <div className="card pad0">
-          {runs.length === 0 ? <div className="empty">Nothing yet. Describe something above and press Build it.</div> : (
+          {runs.length === 0 ? <div className="empty">Nothing yet. Describe something above and press Build It.</div> : (
             <div className="list">
               {runs.map((r) => (
                 <Link href={`/runs/${r.id}`} className="item" key={r.id}>
-                  <span className={`dot ${r.status === 'done' || r.status === 'merged' ? 'ok' : r.status === 'running' ? '' : 'off'}`} />
+                  <span className={`dot ${r.status === 'done' || r.status === 'merged' ? 'ok' : r.status === 'running' ? 'live' : r.status === 'discarded' ? '' : 'off'}`} aria-hidden="true" />
                   <span className="t">{r.task}</span>
-                  <span className="row" style={{ gap: 12 }}><span className="faint" style={{ fontSize: 12 }}>{ago(r.startedAt)}</span><StatusPill status={r.status} ok={r.ok} /></span>
+                  <span className="row" style={{ gap: 14, flexWrap: 'nowrap' }}><span className="faint num" style={{ fontSize: 12.5 }}>{ago(r.startedAt)}</span><StatusPill status={r.status} ok={r.ok} /></span>
                 </Link>
               ))}
             </div>

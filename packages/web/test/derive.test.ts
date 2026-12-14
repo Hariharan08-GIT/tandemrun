@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { derive, parseDiff, statusLine, formatDuration, type RunEvt } from '../lib/derive.ts';
+import { agentStates, derive, parseDiff, plainText, statusLine, formatDuration, type RunEvt } from '../lib/derive.ts';
 
 const plan: RunEvt = { kind: 'plan', source: 'head', note: 'n', steps: [
   { id: 's1', agent: 'codex', mode: 'read', goal: 'research it', needs: [] },
@@ -122,4 +122,24 @@ test('derive: head activity (not a plan step) shows while planning and is cleare
   const s1 = derive(many).steps.find((s) => s.id === 's1')!;
   assert.equal(s1.activity.length, 60);
   assert.equal(s1.activity[59]!.label, 'f99');
+});
+
+test('plainText: markdown links, internal paths and emphasis marks become plain words', () => {
+  assert.equal(plainText('Updated [index.html](file:///home/u/p/.tandemrun/worktrees/20261214-ab12/index.html) with **dark mode**.'), 'Updated index.html with dark mode.');
+  assert.equal(plainText('Wrote `style.css`\n\n## Notes\n  - done'), 'Wrote style.css Notes - done');
+  assert.equal(plainText('See /home/u/p/.tandemrun/worktrees/r1-x/src/a.ts for details'), 'See src/a.ts for details');
+  assert.equal(plainText('snake_case_name stays'), 'snake_case_name stays');
+  assert.equal(plainText(''), '');
+});
+
+test('agentStates: working agents show their latest action; done, waiting and failed are told apart', () => {
+  const evs: RunEvt[] = [plan, { kind: 'step_started', id: 's1', agent: 'codex', slot: 'codex:1', mode: 'read', t: 1 },
+    { kind: 'step_activity', id: 's1', agent: 'codex', act: 'read', label: 'Reading a.ts', t: 2 }];
+  const a = agentStates(derive(evs));
+  assert.deepEqual(a.map((x) => [x.agent, x.state]), [['codex', 'working'], ['agy', 'waiting'], ['claude', 'waiting']]);
+  assert.equal(a[0]!.now, 'Reading a.ts');
+  const fin = agentStates(derive([plan, { kind: 'step_started', id: 's1', agent: 'codex', slot: 'c', mode: 'read' }, { kind: 'step_finished', id: 's1', agent: 'codex', ok: true, status: 'done', summary: 'x', durationMs: 1 },
+    { kind: 'step_started', id: 's2', agent: 'agy', slot: 'a', mode: 'write' }, { kind: 'step_finished', id: 's2', agent: 'agy', ok: false, status: 'failed', summary: 'x', durationMs: 1 }]));
+  assert.deepEqual(fin.map((x) => x.state), ['done', 'failed', 'waiting']);
+  assert.deepEqual([fin[0]!.done, fin[0]!.total], [1, 1]);
 });

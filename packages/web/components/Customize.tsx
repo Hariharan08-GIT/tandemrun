@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { api, type AgentInfo, type CalibrationView, type Config, type ModelsView, type PresetView } from '../lib/api';
 import { agentColor, agentLabel, formatDuration, type AgentId } from '../lib/derive';
 import { AgentTag } from './bits';
@@ -12,11 +12,12 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** A text field that saves when you leave it (not on every keystroke). */
 export function AutoText({ value, onSave, rows, max, placeholder, label, hint }: { value: string; onSave: (v: string) => void; rows?: number; max: number; placeholder?: string; label: string; hint?: string }) {
   const [v, setV] = useState(value);
+  const id = useId();
   useEffect(() => setV(value), [value]);
   return (
     <div className="field">
-      <label>{label}</label>
-      <textarea className="t" rows={rows ?? 3} maxLength={max} value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() !== value.trim() && onSave(v)} />
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} className="t" rows={rows ?? 3} maxLength={max} value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={() => v.trim() !== value.trim() && onSave(v)} />
       <span className="faint" style={{ fontSize: 12, display: 'flex', justifyContent: 'space-between' }}><span>{hint}</span><span>{v.length}/{max}</span></span>
     </div>
   );
@@ -46,6 +47,7 @@ export function AgentCard({ agent, info, config, models, cal, save }: { agent: A
   const list: { id: string; label: string }[] = models?.[agent] ?? [];
   const sc = cal?.scores[agent];
   const [model, setModel] = useState(s.model);
+  const mid = useId(); const eid = useId();
   useEffect(() => setModel(s.model), [s.model]);
   const installed = info?.installed !== false;
   return (
@@ -53,13 +55,13 @@ export function AgentCard({ agent, info, config, models, cal, save }: { agent: A
       <div className="spread"><AgentTag agent={agent} /><span className="row">{agent === config.head && <span className="pill">head</span>}{info && !info.canRead && <span className="pill warn" title="Cannot be run read-only, so it only gets steps that change files">edit-only</span>}{!installed && <span className="pill bad">not installed</span>}</span></div>
 
       <div className="row2">
-        <div className="field"><label>Model</label>
-          <input className="t" list={`models-${agent}`} value={model} placeholder="default" onChange={(e) => setModel(e.target.value)}
+        <div className="field"><label htmlFor={mid}>Model</label>
+          <input id={mid} className="t" list={`models-${agent}`} value={model} placeholder="default" onChange={(e) => setModel(e.target.value)}
             onBlur={() => model !== s.model && save({ agents: { [agent]: { model } } }, `${name} model saved`)} />
           <datalist id={`models-${agent}`}>{list.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</datalist>
         </div>
-        {efforts.length > 0 && <div className="field"><label>Effort</label>
-          <select value={s.effort} onChange={(e) => save({ agents: { [agent]: { effort: e.target.value } } }, `${name} effort saved`)} style={{ minWidth: 0 }}>
+        {efforts.length > 0 && <div className="field"><label htmlFor={eid}>Effort</label>
+          <select id={eid} value={s.effort} onChange={(e) => save({ agents: { [agent]: { effort: e.target.value } } }, `${name} effort saved`)} style={{ minWidth: 0 }}>
             <option value="">default</option>{efforts.map((x) => <option key={x} value={x}>{x}</option>)}
           </select></div>}
       </div>
@@ -109,8 +111,8 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
 
       {!running ? (
         <div className="row">
-          <button className="btn primary" onClick={() => start('quick')} disabled={!installed.length}>Run quick calibration</button>
-          <button className="btn" onClick={() => start('full')} disabled={!installed.length}>Run full</button>
+          <button className="btn primary" onClick={() => start('quick')} disabled={!installed.length}>Run Quick Calibration</button>
+          <button className="btn" onClick={() => start('full')} disabled={!installed.length}>Run Full</button>
           <select value={only} onChange={(e) => setOnly(e.target.value as AgentId | '')} aria-label="Which agents" style={{ minWidth: 0 }}>
             <option value="">all agents</option>{installed.map((a) => <option key={a} value={a}>{agentLabel(a, labels)} only</option>)}
           </select>
@@ -175,9 +177,10 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
 }
 
 export function AgentSelect({ value, onChange, label, agents, needsRead }: { value: AgentId; onChange: (a: AgentId) => void; label: string; agents: AgentInfo[]; needsRead?: boolean }) {
+  const id = useId();
   return (
-    <div className="field"><label>{label}</label>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <div className="field"><label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         {agents.map((a) => { const ok = a.installed && (!needsRead || a.canRead); return <option key={a.agent} value={a.agent} disabled={!ok}>{a.label}{!a.installed ? ' (not installed)' : needsRead && !a.canRead ? ' (edit-only)' : ''}</option>; })}
       </select></div>
   );
@@ -185,10 +188,11 @@ export function AgentSelect({ value, onChange, label, agents, needsRead }: { val
 
 export function NumField({ value, label, min, max, hint, onSave }: { value: number; label: string; min: number; max: number; hint: string; onSave: (n: number) => void }) {
   const [v, setV] = useState(String(value));
+  const id = useId();
   useEffect(() => setV(String(value)), [value]);
   return (
-    <div className="field"><label>{label}</label>
-      <input type="number" min={min} max={max} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { const n = Number(v); if (Number.isFinite(n) && n !== value) onSave(n); else setV(String(value)); }} />
+    <div className="field"><label htmlFor={id}>{label}</label>
+      <input id={id} type="number" min={min} max={max} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => { const n = Number(v); if (Number.isFinite(n) && n !== value) onSave(n); else setV(String(value)); }} />
       <span className="faint" style={{ fontSize: 12 }}>{hint}</span></div>
   );
 }

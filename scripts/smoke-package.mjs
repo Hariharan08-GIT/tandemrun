@@ -29,7 +29,13 @@ if (!/Tandemrun|ready|agent/i.test(d.stdout + d.stderr)) fail('tandemrun doctor 
 const a = sh(bin, ['agents'], tmp, env);
 if (a.status !== 0) fail('tandemrun agents', a);
 
-// The web interface must start from the installed copy.
+// The web interface must start from the installed copy. Skipped (loudly) when something already
+// listens on its ports, e.g. a developer's own running instance: we would be testing that instead.
+const busy = async (port) => { try { await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1500) }); return true; } catch { return false; } };
+let webChecked = false;
+if (await busy(4317) || await busy(4318)) {
+  console.log('NOTE: ports 4317/4318 are in use, so the packaged web interface was NOT started in this run.');
+} else {
 const repo = join(tmp, 'proj'); mkdirSync(repo);
 for (const args of [['init'], ['config', 'user.email', 's@example.invalid'], ['config', 'user.name', 'smoke']]) sh('git', args, repo);
 sh('git', ['commit', '--allow-empty', '-m', 'init'], repo);
@@ -42,5 +48,7 @@ for (let i = 0; i < 60 && !page; i++) {
 web.kill('SIGTERM');
 await new Promise((r) => setTimeout(r, 1500));
 if (!/Tandemrun/.test(page)) fail('the installed web interface did not serve the Tandemrun page');
-console.log(`ok: installed ${tgz}, version ${v.stdout.trim()}`);
+  webChecked = true;
+}
+console.log(`ok: installed ${tgz}, version ${v.stdout.trim()}${webChecked ? ', web interface served' : ', web check skipped'}`);
 rmSync(tmp, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="Foundry" width="320">
+  <img src="docs/images/logo.svg" alt="Musterd" width="320">
 </p>
 
 <p align="center">
@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/radheshpai87/agent-foundry/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radheshpai87/agent-foundry/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/radheshpai87/musterd/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/radheshpai87/musterd/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Node 24+" src="https://img.shields.io/badge/node-%E2%89%A524-339933.svg">
   <img alt="Linux tested" src="https://img.shields.io/badge/platform-Linux%20(tested)%20%C2%B7%20macOS%20(untested)-lightgrey.svg">
@@ -25,37 +25,39 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/run-live.png" alt="Foundry running a task: Codex and Claude work in parallel while a custom agent waits to build" width="900">
+  <img src="docs/images/run-live.png" alt="Musterd running a task: Codex and Claude work in parallel while a custom agent waits to build" width="900">
 </p>
 <p align="center"><sub>Screenshots use a demo project with scripted stand-in agents.</sub></p>
 
-## What is Foundry?
+## What is Musterd?
 
-You describe what you want in plain words. A **head agent** plans the work and hands steps to a **team**: read-only research and review run in parallel, steps that change files run one at a time on a separate git branch (one commit per step). Foundry runs your tests itself, lets the head add fix rounds if something fails, and gives you a finished branch with a diff to **merge or discard**. Nothing touches your files until you press Merge.
+You describe what you want in plain words. A **head agent** plans the work and hands steps to a **team**: read-only research and review run in parallel, steps that change files run one at a time on a separate git branch (one commit per step). Musterd runs your tests itself, lets the head add fix rounds if something fails, and gives you a finished branch with a diff to **merge or discard**. Nothing touches your files until you press Merge.
 
 It does not replace your agents. It coordinates the ones you already use, and measures what each is actually good at.
+
+> **Why “Musterd”?** To *muster* is to call a team together for a job. The `d` is for the background daemon that keeps them running.
 
 ## Quick start
 
 You need **Node 24+**, **git**, and at least one coding-agent CLI that is already signed in ([Claude Code](https://claude.com/claude-code), Codex, AGY, or [your own](docs/agents.md)).
 
 ```bash
-npm install -g agent-foundry     # installs the `foundry` command
+npm install -g musterd     # installs the `musterd` command
 
-foundry doctor            # checks your setup and tells you exactly how to fix anything
-foundry ping              # one tiny message to each agent: proves it is signed in and answering
+musterd doctor            # checks your setup and tells you exactly how to fix anything
+musterd ping              # one tiny message to each agent: proves it is signed in and answering
 
 cd ~/my-project           # any git repository with at least one commit
-foundry web               # opens http://localhost:4318
+musterd web               # opens http://localhost:4318
 ```
 
 Prefer the terminal?
 
 ```bash
-foundry run "Add a search box to the header that filters the product list"
+musterd run "Add a search box to the header that filters the product list"
 ```
 
-Want to hack on Foundry itself? Run it from source: see [CONTRIBUTING](CONTRIBUTING.md).
+Want to hack on Musterd itself? Run it from source: see [CONTRIBUTING](CONTRIBUTING.md).
 
 ## How a run works
 
@@ -64,7 +66,7 @@ flowchart LR
   A([You describe a task]) --> B[Head agent plans]
   B --> C[Read-only steps<br/>run in parallel]
   C --> D[Editing steps<br/>one at a time,<br/>a commit per step]
-  D --> E[Foundry runs<br/>your tests]
+  D --> E[Musterd runs<br/>your tests]
   E --> F{All good?}
   F -- yes --> G([You review the diff<br/>and merge])
   F -- no --> H[Head adds fix steps<br/>or gives up] --> C
@@ -81,14 +83,14 @@ Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, th
 | | |
 |---|---|
 | **Browser or terminal** | One engine, two interfaces, switch any time. Live lanes per agent, plan approval, Stop, diff viewer, one-click merge/discard. |
-| **Measured, not assumed** | `foundry calibrate` gives each agent small coding, bug-fixing, research and review tasks scored by **hidden tests and known answers, never an AI judge**. The planner uses the results. |
+| **Measured, not assumed** | `musterd calibrate` gives each agent small coding, bug-fixing, research and review tasks scored by **hidden tests and known answers, never an AI judge**. The planner uses the results. |
 | **One agent, many accounts** | Several logins of the same agent are *slots* of one agent: work is spread across them, backed off on quota errors, failed over automatically. |
 | **Custom agents, no code** | Add any CLI agent with a small [JSON file](docs/agents.md): text or streaming-JSON output, per-mode flags, model/effort templates, multi-account slots. |
-| **Per-project settings** | A committed [`.foundry.json`](docs/configuration.md#per-project-settings-foundryjson) shares test command, setup and house rules with your team. |
+| **Per-project settings** | A committed [`.musterd.json`](docs/configuration.md#per-project-settings-musterdjson) shares test command, setup and house rules with your team. |
 | **Your rules, your pace** | House rules for every agent, per-agent model and effort, presets (Fast & light / Balanced / Thorough), "ask me first" mode. |
-| **Safe by construction** | Isolated worktrees, agents keep their own sandboxes (Foundry never passes a permission-bypass flag), localhost-only interface. Honest limits in the [security model](docs/security.md). |
-| **First-run help** | `foundry doctor`, an onboarding checklist with a live "test my agents" button, a concrete fix for every problem. |
-| **Runs in the background** | `foundry service install` (systemd user unit on Linux, launchd agent on macOS). |
+| **Safe by construction** | Isolated worktrees, agents keep their own sandboxes (Musterd never passes a permission-bypass flag), localhost-only interface. Honest limits in the [security model](docs/security.md). |
+| **First-run help** | `musterd doctor`, an onboarding checklist with a live "test my agents" button, a concrete fix for every problem. |
+| **Runs in the background** | `musterd service install` (systemd user unit on Linux, launchd agent on macOS). |
 
 <p align="center">
   <img src="docs/images/home.png" alt="The home screen: one prompt box, your team, recent runs" width="900">
@@ -97,7 +99,7 @@ Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, th
 ## Measure your agents
 
 ```text
-$ foundry calibrate --full
+$ musterd calibrate --full
 ✔ claude  code-calc           100%  19s  19/19 hidden checks passed
 ✔ codex   bugfix-paginate     100%  32s  8/8 hidden checks passed (starter already passed 38%)
 ◐ codex   review-bug           60%  14s  verdict ✗, named the bug ✓
@@ -111,7 +113,7 @@ codex     100%     100%     100%     43%      26s
 agy       100%     100%     100%     100%     33s
 ```
 
-*Excerpt of a real run on the author's machine (lines trimmed). Note the errored task: a quota or login problem is recorded as an error, never as a 0% score. Results vary by agent version, model and day, so Foundry averages the three most recent results per task and flags scores as out of date when you change a model.* The planner is told "measured here: …" for each agent and prefers the higher scorer; the fallback plan picks the best-measured agent per role.
+*Excerpt of a real run on the author's machine (lines trimmed). Note the errored task: a quota or login problem is recorded as an error, never as a 0% score. Results vary by agent version, model and day, so Musterd averages the three most recent results per task and flags scores as out of date when you change a model.* The planner is told "measured here: …" for each agent and prefers the higher scorer; the fallback plan picks the best-measured agent per role.
 
 ## Add your own agent
 
@@ -127,16 +129,16 @@ agy       100%     100%     100%     100%     33s
 }
 ```
 
-Save it in `~/.config/foundry/agents/`, run `foundry agent check mycoder`, and it joins the team. Commands may not start with a shell, and an agent with no safe read-only mode (`"read": null`) only receives editing steps. Full reference and templates: [Custom agents](docs/agents.md).
+Save it in `~/.config/musterd/agents/`, run `musterd agent check mycoder`, and it joins the team. Commands may not start with a shell, and an agent with no safe read-only mode (`"read": null`) only receives editing steps. Full reference and templates: [Custom agents](docs/agents.md).
 
 ## Commands
 
 ```text
-foundry web                     browser interface          foundry doctor | ping     check setup / test each agent
-foundry run "<task>"            one run in the terminal    foundry agents | agent …  list agents / manage custom ones
-foundry calibrate [--full]      measure your agents        foundry preset|config     customise
-foundry runs | show <id>        history and timelines      foundry init              create a .foundry.json
-foundry service install         keep running in background foundry ui web|cli        choose the default interface
+musterd web                     browser interface          musterd doctor | ping     check setup / test each agent
+musterd run "<task>"            one run in the terminal    musterd agents | agent …  list agents / manage custom ones
+musterd calibrate [--full]      measure your agents        musterd preset|config     customise
+musterd runs | show <id>        history and timelines      musterd init              create a .musterd.json
+musterd service install         keep running in background musterd ui web|cli        choose the default interface
 ```
 
 ## Requirements and platform support
@@ -152,11 +154,11 @@ foundry service install         keep running in background foundry ui web|cli   
 
 ## Security in one paragraph
 
-Agents never edit your checkout: they work in a separate branch. They keep their own sandboxes, and Foundry never turns permission checks off. But Foundry is **not** a sandbox for your machine: agents can read what your user can read, your test and setup commands run with your permissions, and custom agents are fully trusted. Only run it on repositories whose tests you would run yourself. Read [the full model](docs/security.md) before using unattended mode on anything important.
+Agents never edit your checkout: they work in a separate branch. They keep their own sandboxes, and Musterd never turns permission checks off. But Musterd is **not** a sandbox for your machine: agents can read what your user can read, your test and setup commands run with your permissions, and custom agents are fully trusted. Only run it on repositories whose tests you would run yourself. Read [the full model](docs/security.md) before using unattended mode on anything important.
 
 ## Known limits
 
-- Runs are not resumable after Foundry exits (the branch and commits are kept).
+- Runs are not resumable after Musterd exits (the branch and commits are kept).
 - A slot runs one job at a time, so parallel steps for one single-account agent queue.
 - Calibration is a small sample, not a verdict; UI-design quality is not scored.
 - The local interface has no login by design: it listens on `127.0.0.1` only. Don't expose it.

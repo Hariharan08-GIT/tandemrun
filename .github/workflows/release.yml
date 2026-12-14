@@ -37,7 +37,7 @@ jobs:
           if npm view "agent-foundry@$v" version >/dev/null 2>&1; then
             echo "agent-foundry@$v is already on npm; nothing to publish."
           else
-            npm publish build/package --access public --provenance
+            npm publish ./build/package --access public --provenance
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

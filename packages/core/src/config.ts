@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { AgentId } from './types.ts';
 import { MODEL_RE } from './safe.ts';
 
@@ -29,8 +29,8 @@ export const EFFORTS: Record<AgentId, string[]> = {
   codex: ['low', 'medium', 'high'],
 };
 
-export interface FoundryConfig {
-  /** Interface. Switchable any time: `foundry ui cli|web`. */
+export interface MusterdConfig {
+  /** Interface. Switchable any time: `musterd ui cli|web`. */
   ui: UiMode;
   /** Which agent is the head/conductor. */
   head: AgentId;
@@ -57,7 +57,7 @@ export interface FoundryConfig {
   useCalibration: boolean;
 }
 
-export const DEFAULTS: FoundryConfig = {
+export const DEFAULTS: MusterdConfig = {
   ui: 'cli',
   head: 'claude',
   roles: { research: 'codex', build: 'agy', review: 'claude' },
@@ -78,7 +78,7 @@ export const DEFAULTS: FoundryConfig = {
 };
 
 /** Deep-merge saved settings over the defaults so older config files keep working. */
-function withDefaults(raw: any): FoundryConfig {
+function withDefaults(raw: any): MusterdConfig {
   const d = DEFAULTS;
   return {
     ...d, ...raw,
@@ -89,26 +89,33 @@ function withDefaults(raw: any): FoundryConfig {
   };
 }
 
+/** Musterd was first called Foundry: move an existing folder over once, so nobody loses settings or scores. */
+function adoptLegacy(dir: string): string {
+  if (basename(dir) !== 'musterd' || existsSync(dir)) return dir;
+  const old = join(dirname(dir), 'foundry');
+  if (existsSync(old)) { try { renameSync(old, dir); } catch { /* read-only or busy: start fresh */ } }
+  return dir;
+}
 export function configDir(): string {
-  return process.env.FOUNDRY_HOME ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'foundry');
+  return process.env.MUSTERD_HOME ?? adoptLegacy(join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'musterd'));
 }
 export function dataDir(): string {
-  return process.env.FOUNDRY_DATA ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'foundry');
+  return process.env.MUSTERD_DATA ?? adoptLegacy(join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'musterd'));
 }
 const configPath = () => join(configDir(), 'config.json');
 
-export function loadConfig(): FoundryConfig {
+export function loadConfig(): MusterdConfig {
   try {
     return withDefaults(JSON.parse(readFileSync(configPath(), 'utf8')));
   } catch { return withDefaults({}); }
 }
 
-export function saveConfig(c: FoundryConfig): void {
+export function saveConfig(c: MusterdConfig): void {
   mkdirSync(dirname(configPath()), { recursive: true });
   writeFileSync(configPath(), JSON.stringify(c, null, 2) + '\n');
 }
 
-export function setConfig(patch: Partial<FoundryConfig>): FoundryConfig {
+export function setConfig(patch: Partial<MusterdConfig>): MusterdConfig {
   const next = { ...loadConfig(), ...patch };
   saveConfig(next);
   return next;
@@ -121,10 +128,10 @@ export interface KnownAgents { ids: string[]; efforts: Record<string, string[]> 
 export const BUILTIN_KNOWN: KnownAgents = { ids: BUILTIN_IDS, efforts: EFFORTS };
 
 /** Validate an untrusted config patch (from the browser). Only known keys, sane ranges. */
-export function validateConfigPatch(raw: unknown, current: FoundryConfig, known: KnownAgents = BUILTIN_KNOWN): { ok: true; value: Partial<FoundryConfig> } | { ok: false; error: string } {
+export function validateConfigPatch(raw: unknown, current: MusterdConfig, known: KnownAgents = BUILTIN_KNOWN): { ok: true; value: Partial<MusterdConfig> } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'body must be an object' };
   const r = raw as Record<string, unknown>;
-  const out: Partial<FoundryConfig> = {};
+  const out: Partial<MusterdConfig> = {};
   const num = (k: string, min: number, max: number) => {
     const v = r[k];
     if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error(`${k} must be a number between ${min} and ${max}`);
@@ -198,5 +205,5 @@ export function validateConfigPatch(raw: unknown, current: FoundryConfig, known:
 }
 
 /** Safe accessors: custom agents may not have an entry until they have been configured. */
-export const agentSettings = (cfg: FoundryConfig, id: string): AgentSettings => cfg.agents[id] ?? { model: '', effort: '' };
-export const agentRules = (cfg: FoundryConfig, id: string): string => cfg.instructions.byAgent[id] ?? '';
+export const agentSettings = (cfg: MusterdConfig, id: string): AgentSettings => cfg.agents[id] ?? { model: '', effort: '' };
+export const agentRules = (cfg: MusterdConfig, id: string): string => cfg.instructions.byAgent[id] ?? '';

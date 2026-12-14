@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline/promises';
-import { startDaemon } from '@foundry/daemon';
+import { startDaemon } from '@musterd/daemon';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -14,8 +14,8 @@ import {
   loadRegistry, detectAll, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
   renderLaunchdPlist, renderSystemdUnit, serviceCommands, serviceFile, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
   PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
-  type AgentId, type CalibrationProgress, type FoundryConfig, type RunEvent, type Slot, type UiMode,
-} from '@foundry/core';
+  type AgentId, type CalibrationProgress, type MusterdConfig, type RunEvent, type Slot, type UiMode,
+} from '@musterd/core';
 
 const AGENTS: AgentId[] = ['claude', 'agy', 'codex'];
 
@@ -31,31 +31,31 @@ async function shutdown(code: number) {
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { console.error(c.dim('\ninterrupted — stopping')); void shutdown(130); });
 const c = { dim: (s: string) => `\x1b[2m${s}\x1b[0m`, b: (s: string) => `\x1b[1m${s}\x1b[0m`, ok: (s: string) => `\x1b[32m${s}\x1b[0m`, bad: (s: string) => `\x1b[31m${s}\x1b[0m` };
 
-const HELP = `${c.b('foundry')} — one head agent coordinating Claude Code, AGY and Codex
+const HELP = `${c.b('musterd')} — one head agent coordinating Claude Code, AGY and Codex
 
-  foundry                       start in your chosen interface (cli or web)
-  foundry web [--no-open]       start the browser interface
-  foundry run "<task>"          plan with the head agent and run   [--test "<cmd>"] [--repo <dir>]
-  foundry agents                show detected agents and AGY account slots
-  foundry pool [reset [slot]]   slot health: cooldowns, usage; reset clears them
-  foundry runs                  recent runs
-  foundry show <run-id>         steps and timeline of a run
-  foundry ping [--all]          send a tiny test prompt to each agent (--all: every slot)
-  foundry ui [cli|web]          show or switch the interface (can switch any time)
-  foundry calibrate [--full] [--agent <id>]   measure each agent on small benchmark tasks (uses some quota)
-  foundry scores                show the measured scores
-  foundry presets               list presets  |  foundry preset <fast|balanced|thorough>  apply one
-  foundry config                show settings
-  foundry config <key> <value>  set one. Keys:
+  musterd                       start in your chosen interface (cli or web)
+  musterd web [--no-open]       start the browser interface
+  musterd run "<task>"          plan with the head agent and run   [--test "<cmd>"] [--repo <dir>]
+  musterd agents                show detected agents and AGY account slots
+  musterd pool [reset [slot]]   slot health: cooldowns, usage; reset clears them
+  musterd runs                  recent runs
+  musterd show <run-id>         steps and timeline of a run
+  musterd ping [--all]          send a tiny test prompt to each agent (--all: every slot)
+  musterd ui [cli|web]          show or switch the interface (can switch any time)
+  musterd calibrate [--full] [--agent <id>]   measure each agent on small benchmark tasks (uses some quota)
+  musterd scores                show the measured scores
+  musterd presets               list presets  |  musterd preset <fast|balanced|thorough>  apply one
+  musterd config                show settings
+  musterd config <key> <value>  set one. Keys:
       head | research | build | review | autonomy | timeout | parallel | rounds | stall | calibration (on/off)
       model.<agent> | effort.<agent> | rules.global | rules.head | rules.<agent> | strength.<agent>
-      (use "" to clear, e.g. foundry config model.claude "")
+      (use "" to clear, e.g. musterd config model.claude "")
 
-  foundry doctor                check your setup and tell me what to fix
-  foundry init                  create a .foundry.json for this project (tests, rules)
-  foundry agent list|new|check|remove   manage custom agents (JSON files in ~/.config/foundry/agents)
-  foundry service install|uninstall|status|print   keep Foundry running in the background
-  foundry --version
+  musterd doctor                check your setup and tell me what to fix
+  musterd init                  create a .musterd.json for this project (tests, rules)
+  musterd agent list|new|check|remove   manage custom agents (JSON files in ~/.config/musterd/agents)
+  musterd service install|uninstall|status|print   keep Musterd running in the background
+  musterd --version
 
 Tests are auto-detected (npm test, pytest, go test, cargo test, make test); pass --test "<cmd>" to override or --test "" for none.
 Flags: --ui cli|web  override the interface for this run only`;
@@ -120,14 +120,14 @@ async function confirm(plan: { steps: unknown[] }): Promise<boolean> {
 async function cmdRun(task: string, repo: string, test?: string) {
   const reg = loadRegistry();
   const slots = await slotsByAgent();
-  if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "foundry doctor".')); process.exit(2); }
+  if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "musterd doctor".')); process.exit(2); }
   const st = repoStatus(repo);
   if (!st.isRepo || !st.hasCommit) { console.error(c.bad(`${repo} is not a git project with at least one commit. In the browser, "Set it up for me" fixes this; or run: git init && git add -A && git commit -m init`)); process.exit(2); }
   const known = { ids: reg.ids(), efforts: reg.efforts() };
   const rs = resolveRunSettings(withAgents(loadConfig(), reg.adapters), st.root!, { testCmd: test, known });
-  for (const w of rs.project.warnings) console.log(c.dim(`.foundry.json: ${w}`));
+  for (const w of rs.project.warnings) console.log(c.dim(`.musterd.json: ${w}`));
   const store = new Store();
-  const src = { you: '', project: ' (from .foundry.json)', detected: ' (auto-detected)', none: '' }[rs.testSource];
+  const src = { you: '', project: ' (from .musterd.json)', detected: ' (auto-detected)', none: '' }[rs.testSource];
   console.log(c.dim(`autonomy: ${rs.cfg.autonomy}; tests: ${rs.testCmd ?? 'none found'}${src}; agents work in an isolated git worktree, never on your checkout.\n`));
   const report = await runTask(rs.cfg, { task, repoDir: st.root!, testCmd: rs.testCmd, setupCmd: rs.setupCmd }, { slots, store, adapters: reg.adapters, onEvent: render, approve: confirm });
   console.log(`\n${report.ok ? c.ok('RESULT: ready for your review') : c.bad('RESULT: needs attention')}  ${c.dim(report.reason)}`);
@@ -138,7 +138,7 @@ async function cmdRun(task: string, repo: string, test?: string) {
     console.log(`  review it:     git diff ${report.base.slice(0, 8)} ${report.branch}`);
     console.log(`  merge it:      git merge ${report.branch}`);
   }
-  console.log(`  details:       foundry show ${report.id}`);
+  console.log(`  details:       musterd show ${report.id}`);
   store.close();
   process.exit(report.ok ? 0 : 1);
 }
@@ -157,7 +157,7 @@ function cmdRuns() {
 function cmdShow(idArg?: string) {
   const store = new Store();
   const run = store.getRun(idArg ?? '');
-  if (!run) { console.error(c.bad('run not found (see: foundry runs)')); process.exit(2); }
+  if (!run) { console.error(c.bad('run not found (see: musterd runs)')); process.exit(2); }
   console.log(`${c.b(run.id)}  ${run.status}  ${c.dim(run.branch)}\n${run.task}\n`);
   for (const s of store.listSteps(run.id)) console.log(`  ${s.id.padEnd(4)} ${(s.slot ?? s.agent).padEnd(8)} ${s.status.padEnd(8)} ${c.dim(s.summary.split('\n')[0]!.slice(0, 90))}`);
   console.log(c.dim('\ntimeline:'));
@@ -196,19 +196,19 @@ const up = async (url: string) => { try { return (await fetch(url, { signal: Abo
 
 async function cmdWeb(open: boolean) {
   const webDir = findWebDir();
-  if (!webDir) { console.error(c.bad('The web interface is missing from this install. Reinstall Foundry (npm install -g agent-foundry).')); process.exit(1); }
+  if (!webDir) { console.error(c.bad('The web interface is missing from this install. Reinstall Musterd (npm install -g musterd).')); process.exit(1); }
   const packaged = !existsSync(join(webDir, 'app')); // an installed package ships the prebuilt UI, not its sources
   const url = `http://localhost:${WEB_PORT}`;
   const alreadyApi = await up(`http://127.0.0.1:${API_PORT}/api/health`);
   const alreadyWeb = await up(`http://127.0.0.1:${WEB_PORT}/`);
-  if (alreadyApi && alreadyWeb) { console.log(`Foundry is already running → ${c.b(url)}`); if (open) openBrowser(url); return; }
+  if (alreadyApi && alreadyWeb) { console.log(`Musterd is already running → ${c.b(url)}`); if (open) openBrowser(url); return; }
   if (alreadyApi || alreadyWeb) { console.error(c.bad(`Port ${alreadyApi ? API_PORT : WEB_PORT} is in use by something else. Stop it and try again.`)); process.exit(1); }
 
   const stale = packaged ? (existsSync(join(webDir, '.next', 'BUILD_ID')) ? 'fresh' : 'missing') : webBuildState(webDir);
-  if (stale === 'missing' && packaged) { console.error(c.bad('The prebuilt interface is missing from this install. Reinstall Foundry.')); process.exit(1); }
+  if (stale === 'missing' && packaged) { console.error(c.bad('The prebuilt interface is missing from this install. Reinstall Musterd.')); process.exit(1); }
   if (stale !== 'fresh') {
     console.log(c.b(stale === 'missing' ? 'First run:' : 'Update found:') + ' building the interface (about 30 seconds)…');
-    const b = spawnSync('npm', ['run', 'build', '-w', '@foundry/web'], { cwd: resolve(webDir, '..', '..'), stdio: 'inherit' });
+    const b = spawnSync('npm', ['run', 'build', '-w', '@musterd/web'], { cwd: resolve(webDir, '..', '..'), stdio: 'inherit' });
     if (b.status !== 0) { console.error(c.bad('Could not build the interface.')); process.exit(1); }
   }
   const daemon = await startDaemon({ port: API_PORT, defaultRepo: process.cwd(), uiOrigins: [`http://localhost:${WEB_PORT}`, `http://127.0.0.1:${WEB_PORT}`] });
@@ -226,7 +226,7 @@ async function cmdWeb(open: boolean) {
 
   for (let i = 0; i < 60 && !(await up(`http://127.0.0.1:${WEB_PORT}/`)); i++) await new Promise((r) => setTimeout(r, 500));
   if (!(await up(`http://127.0.0.1:${WEB_PORT}/`))) { console.error(c.bad('The interface did not start.')); await stop(); return; }
-  console.log(`${c.ok('●')} Foundry is running → ${c.b(url)}`);
+  console.log(`${c.ok('●')} Musterd is running → ${c.b(url)}`);
   console.log(c.dim(`  project: ${process.cwd()}\n  Tasks run while this stays open. Press Ctrl+C to stop.`));
   if (open) openBrowser(url);
   await new Promise(() => {}); // serve until a signal
@@ -300,7 +300,7 @@ function cmdConfig(key?: string, value?: string) {
     const p = matchingPreset(cfg); console.log(c.dim(`preset: ${p ?? 'custom'}`));
     return;
   }
-  if (value == null) { console.error('usage: foundry config <key> <value>'); process.exit(2); }
+  if (value == null) { console.error('usage: musterd config <key> <value>'); process.exit(2); }
   const v = validateConfigPatch(configPatch(key, value), cfg);
   if (!v.ok) { console.error(c.bad(v.error)); process.exit(2); }
   console.log(JSON.stringify(setConfig(v.value), null, 2));
@@ -312,7 +312,7 @@ function cmdPresets() {
   if (!cur) console.log(c.dim('\n(your current settings are customised)'));
 }
 function cmdPreset(name?: string) {
-  if (!name || !PRESETS[name]) { console.error(c.bad(`usage: foundry preset <${Object.keys(PRESETS).join('|')}>`)); process.exit(2); }
+  if (!name || !PRESETS[name]) { console.error(c.bad(`usage: musterd preset <${Object.keys(PRESETS).join('|')}>`)); process.exit(2); }
   setConfig(presetPatch(name, loadConfig()));
   console.log(`applied preset ${c.b(name)}`);
 }
@@ -322,7 +322,7 @@ function printScores(store: Store) {
   const cfg = loadConfig();
   const scores = store.getScores(cfg.agents);
   const agentsWith = Object.keys(scores);
-  if (!agentsWith.length) { console.log('No measurements yet. Run: foundry calibrate'); return; }
+  if (!agentsWith.length) { console.log('No measurements yet. Run: musterd calibrate'); return; }
   console.log(c.dim('agent     ' + SKILLS.map((k) => k.padEnd(9)).join('') + 'avg time   measured with'));
   for (const a of ['claude', 'codex', 'agy']) {
     const sc = scores[a]; if (!sc) continue;
@@ -331,7 +331,7 @@ function printScores(store: Store) {
     const used = [sc.model || 'default model', sc.effort ? `effort ${sc.effort}` : ''].filter(Boolean).join(', ');
     console.log(`${c.b(a.padEnd(9))} ${row}${(vals.length ? avg + 's' : '–').padEnd(11)}${c.dim(used)}${sc.stale ? c.bad('  (settings changed since — re-run calibrate)') : ''}${sc.errors ? c.bad(`  ${sc.errors} task(s) errored`) : ''}`);
   }
-  console.log(c.dim(`\n${cfg.useCalibration ? 'The head is told these numbers when planning.' : 'Calibration is OFF: the head ignores these numbers (foundry config calibration on).'}`));
+  console.log(c.dim(`\n${cfg.useCalibration ? 'The head is told these numbers when planning.' : 'Calibration is OFF: the head ignores these numbers (musterd config calibration on).'}`));
 }
 
 async function cmdCalibrate(full: boolean, only?: string) {
@@ -378,11 +378,11 @@ async function cmdDoctor() {
   }
   // CLI-only: are the browser ports free (or already ours)?
   const running = await fetch('http://127.0.0.1:4317/api/health', { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
-  if (running) console.log(`${mark.ok} ${c.b('Foundry is running')}  ${c.dim('http://localhost:4318')}`);
+  if (running) console.log(`${mark.ok} ${c.b('Musterd is running')}  ${c.dim('http://localhost:4318')}`);
   else for (const p of [4317, 4318]) if (!(await portFree(p))) { console.log(`${mark.warn} ${c.b(`Port ${p} is in use`)}  ${c.dim('browser mode needs 4317 and 4318')}`); fixes.push(`  → Stop whatever is using port ${p}.`); }
   if (fixes.length) console.log('\n' + c.b('To fix:') + '\n' + fixes.join('\n'));
   if (optional.length) console.log('\n' + c.b('Optional:') + '\n' + optional.join('\n'));
-  console.log(ready ? `\n${c.ok('Ready.')} Try: foundry web   (or: foundry run "<what you want built>")` : `\n${c.bad('Not ready yet.')} Fix the items marked ✘ above.`);
+  console.log(ready ? `\n${c.ok('Ready.')} Try: musterd web   (or: musterd run "<what you want built>")` : `\n${c.bad('Not ready yet.')} Fix the items marked ✘ above.`);
   store.close();
   process.exit(ready ? 0 : 1);
 }
@@ -400,11 +400,11 @@ function cmdAgent(sub: string | undefined, id: string | undefined, command: stri
     case undefined: case 'list': {
       for (const aid of reg.ids()) { const a = reg.adapters[aid]!; console.log(`${a.meta.custom ? c.b('custom ') : c.dim('built-in')} ${aid.padEnd(10)} ${a.meta.label}${a.meta.canRead ? '' : c.dim('  (edit-only)')}`); }
       for (const e of reg.errors) console.log(`${c.bad('✘')} ${e.file}: ${e.error}`);
-      console.log(c.dim(`\ncustom agents live in ${dir}  ·  create one: foundry agent new <id> --command "mytool --prompt {prompt}"`));
+      console.log(c.dim(`\ncustom agents live in ${dir}  ·  create one: musterd agent new <id> --command "mytool --prompt {prompt}"`));
       return;
     }
     case 'new': {
-      if (!id || !command) { console.error('usage: foundry agent new <id> --command "<cli> <flags> {prompt}"'); process.exit(2); }
+      if (!id || !command) { console.error('usage: musterd agent new <id> --command "<cli> <flags> {prompt}"'); process.exit(2); }
       const words = shellWords(command);
       const spec = { id, label: id[0]!.toUpperCase() + id.slice(1), detect: words[0], command: words, promptVia: 'arg', read: null, write: [], output: { format: 'text' }, strengths: 'Describe what this agent is good at: the planner reads this.' };
       const v = parseAgentSpec(spec);
@@ -414,21 +414,21 @@ function cmdAgent(sub: string | undefined, id: string | undefined, command: stri
       mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify(spec, null, 2) + '\n');
       console.log(`created ${c.b(file)}\n`);
       console.log(`It starts as ${c.b('edit-only')} ("read": null): the planner will only give it steps that change files. If your CLI has a strictly read-only mode,`);
-      console.log(`put its flags in "read" (e.g. ["--sandbox","read-only"]). Then: ${c.b(`foundry agent check ${id}`)}   ·   docs: docs/agents.md`);
+      console.log(`put its flags in "read" (e.g. ["--sandbox","read-only"]). Then: ${c.b(`musterd agent check ${id}`)}   ·   docs: docs/agents.md`);
       return;
     }
     case 'remove': {
-      if (!id) { console.error('usage: foundry agent remove <id>'); process.exit(2); }
+      if (!id) { console.error('usage: musterd agent remove <id>'); process.exit(2); }
       const f = findSpecFile(dir, id);
       if (!f) { console.error(c.bad(`no custom agent "${id}" in ${dir} (built-in agents cannot be removed)`)); process.exit(2); }
       rmSync(f); console.log(`removed ${f}`); return;
     }
-    default: console.error('usage: foundry agent list | new <id> --command "…" | check <id> | remove <id>'); process.exit(2);
+    default: console.error('usage: musterd agent list | new <id> --command "…" | check <id> | remove <id>'); process.exit(2);
   }
 }
 
 async function cmdAgentCheck(id?: string) {
-  if (!id) { console.error('usage: foundry agent check <id>'); process.exit(2); }
+  if (!id) { console.error('usage: musterd agent check <id>'); process.exit(2); }
   const reg = loadRegistry();
   const err = reg.errors.find((e) => e.file === `${id}.json` || e.file === id);
   if (err) { console.log(`${c.bad('✘')} ${err.file}: ${err.error}`); process.exit(1); }
@@ -446,18 +446,18 @@ async function cmdAgentCheck(id?: string) {
 function cmdInit(dirArg: string) {
   const st = repoStatus(dirArg);
   if (!st.isRepo) { console.error(c.bad('Run this inside a git project.')); process.exit(2); }
-  const file = join(st.root!, '.foundry.json');
+  const file = join(st.root!, '.musterd.json');
   if (existsSync(file)) { console.error(c.bad(`${file} already exists`)); process.exit(2); }
   const body = { test: detectTestCmd(st.root!) ?? '', rules: '' };
   writeFileSync(file, JSON.stringify(body, null, 2) + '\n');
-  console.log(`created ${c.b(file)}\n  test:  command Foundry runs to check the work (auto-detected: ${body.test || 'none found'})\n  rules: house rules for every agent in this project, e.g. "Use TypeScript. Add a test for each fix."\nCommit it so your team shares it. More options: docs/configuration.md`);
+  console.log(`created ${c.b(file)}\n  test:  command Musterd runs to check the work (auto-detected: ${body.test || 'none found'})\n  rules: house rules for every agent in this project, e.g. "Use TypeScript. Add a test for each fix."\nCommit it so your team shares it. More options: docs/configuration.md`);
 }
 
 function cmdService(sub: string | undefined, dir: string | undefined, dry: boolean) {
   const platform = process.platform === 'darwin' ? 'darwin' : process.platform === 'linux' ? 'linux' : null;
   if (!platform) { console.error(c.bad('Background service files are supported on Linux (systemd) and macOS (launchd).')); process.exit(2); }
   const cliFile = fileURLToPath(import.meta.url);
-  const opts = { node: process.execPath, cli: cliFile, dir: resolve(dir ?? homedir()), path: process.env.PATH ?? '/usr/bin:/bin', logDir: join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'foundry') };
+  const opts = { node: process.execPath, cli: cliFile, dir: resolve(dir ?? homedir()), path: process.env.PATH ?? '/usr/bin:/bin', logDir: join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'musterd') };
   const file = serviceFile(platform);
   const body = platform === 'darwin' ? renderLaunchdPlist(opts) : renderSystemdUnit(opts);
   const cmds = serviceCommands(platform, file);
@@ -468,16 +468,16 @@ function cmdService(sub: string | undefined, dir: string | undefined, dry: boole
       if (dry) { console.log(`would write ${file}\nwould run:\n${cmds.enable.map((x) => '  ' + x.join(' ')).join('\n')}`); return; }
       mkdirSync(dirname(file), { recursive: true }); mkdirSync(opts.logDir, { recursive: true }); writeFileSync(file, body);
       console.log(`wrote ${file}`); run(cmds.enable);
-      console.log(`${c.ok('●')} Foundry now starts at login and keeps running in the background → http://localhost:4318\n  default folder: ${opts.dir}  ·  stop it: foundry service uninstall`); return;
+      console.log(`${c.ok('●')} Musterd now starts at login and keeps running in the background → http://localhost:4318\n  default folder: ${opts.dir}  ·  stop it: musterd service uninstall`); return;
     case 'uninstall':
       if (dry) { console.log(`would run:\n${cmds.disable.map((x) => '  ' + x.join(' ')).join('\n')}\nwould delete ${file}`); return; }
       try { run(cmds.disable); } catch { /* not loaded */ }
       rmSync(file, { force: true }); console.log(`removed ${file}`); return;
     case 'status': console.log(existsSync(file) ? `installed: ${file}` : 'not installed'); if (existsSync(file) && platform === 'linux') spawnSync('systemctl', ['--user', 'status', SERVICE_NAME_CLI, '--no-pager'], { stdio: 'inherit' }); return;
-    default: console.error('usage: foundry service install|uninstall|status|print [--dir <default folder>] [--dry-run]'); process.exit(2);
+    default: console.error('usage: musterd service install|uninstall|status|print [--dir <default folder>] [--dry-run]'); process.exit(2);
   }
 }
-const SERVICE_NAME_CLI = 'foundry';
+const SERVICE_NAME_CLI = 'musterd';
 
 async function main() {
   const { values, positionals } = parseArgs({
@@ -494,7 +494,7 @@ async function main() {
       return ui === 'web' ? cmdWeb(!values['no-open']) : cmdStart(ui);
     }
     case 'web': return cmdWeb(!values['no-open']);
-    case 'run': if (!a) { console.error('usage: foundry run "<task>"'); process.exit(2); }
+    case 'run': if (!a) { console.error('usage: musterd run "<task>"'); process.exit(2); }
       return cmdRun(a, resolve(values.repo ?? process.cwd()), values.test);
     case 'agents': return cmdAgents();
     case 'pool': return cmdPool(a, b);
@@ -502,10 +502,10 @@ async function main() {
     case 'show': return cmdShow(a);
     case 'ping': return cmdPing(!!values.all);
     case 'ui': {
-      if (!a) { console.log(`interface: ${c.b(loadConfig().ui)}   (switch: foundry ui cli | foundry ui web)`); return; }
+      if (!a) { console.log(`interface: ${c.b(loadConfig().ui)}   (switch: musterd ui cli | musterd ui web)`); return; }
       if (a !== 'cli' && a !== 'web') bad(a);
       setConfig({ ui: a });
-      console.log(`interface set to ${c.b(a)}. ` + c.dim(a === 'web' ? 'Running `foundry` now opens the browser.' : 'Running `foundry` now stays in the terminal.'));
+      console.log(`interface set to ${c.b(a)}. ` + c.dim(a === 'web' ? 'Running `musterd` now opens the browser.' : 'Running `musterd` now stays in the terminal.'));
       return;
     }
     case 'config': return cmdConfig(a, b);

@@ -27,10 +27,10 @@ export default function Home() {
 
   const load = useCallback(async () => {
     try { const [s, r] = await Promise.all([api.state(), api.runs()]); setState(s); setRuns(r); setOffline(null); if (!repo) setRepo(s.defaultRepo); }
-    catch (e) { setOffline(e instanceof ApiError ? e.message : 'Cannot reach Foundry'); }
+    catch (e) { setOffline(e instanceof ApiError ? e.message : 'Cannot reach Musterd'); }
   }, [repo]);
   useEffect(() => { load(); const i = setInterval(load, 4000); return () => clearInterval(i); }, [load]);
-  useEffect(() => { box.current?.focus(); setDismissed(localStorage.getItem('foundry.onboarded') === '1'); api.doctor().then((d) => setReady(d.ready), () => {}); }, []);
+  useEffect(() => { box.current?.focus(); setDismissed(localStorage.getItem('musterd.onboarded') === '1'); api.doctor().then((d) => setReady(d.ready), () => {}); }, []);
   const showOnboarding = ready === false || (ready === true && !dismissed && runs.length === 0);
 
   useEffect(() => {
@@ -67,14 +67,14 @@ export default function Home() {
         <h1>What do you want built?</h1>
         <p>Describe it in plain words. A team of coding agents plans it, builds it, checks it, and hands you a finished branch to review.</p>
 
-        {offline && <div className="banner bad"><span><b>Foundry isn’t running.</b> {offline}</span></div>}
+        {offline && <div className="banner bad"><span><b>Musterd isn’t running.</b> {offline}</span></div>}
         {noAgents && <div className="banner warn"><span><b>No coding agents found.</b> Install Claude Code, Codex or AGY, then reload.</span></div>}
 
         {showOnboarding && (
           <div className="card stack" style={{ gap: 14, borderColor: ready === false ? 'rgba(242,193,78,.5)' : 'var(--line2)' }}>
             <div className="spread"><div><b style={{ fontSize: 17 }}>{ready === false ? 'Let’s get you set up' : 'Welcome — everything looks ready'}</b>
               <div className="muted" style={{ fontSize: 14 }}>{ready === false ? 'Fix the items below, then you’re good to go.' : 'Quick check of your agents before the first run.'}</div></div>
-              {ready === true && <button className="btn ghost" onClick={() => { localStorage.setItem('foundry.onboarded', '1'); setDismissed(true); }}>Hide this</button>}</div>
+              {ready === true && <button className="btn ghost" onClick={() => { localStorage.setItem('musterd.onboarded', '1'); setDismissed(true); }}>Hide this</button>}</div>
             <Health compact onReady={setReady} />
           </div>
         )}
@@ -89,8 +89,8 @@ export default function Home() {
                 : <button className="chip" onClick={() => setEditRepo(true)} title="Change project folder">📁 <b>{repo || '…'}</b></button>}
               {info?.isRepo && (editTests
                 ? <span className="chip"><input autoFocus placeholder="test command (blank = none)" value={testCmd ?? info.testCmd ?? ''} onChange={(e) => setTestCmd(e.target.value)} onBlur={() => setEditTests(false)} onKeyDown={(e) => e.key === 'Enter' && setEditTests(false)} aria-label="Test command" /></span>
-                : <button className="chip" onClick={() => setEditTests(true)} title={info.testSource === 'project' ? 'From this project’s .foundry.json' : info.testSource === 'detected' ? 'Auto-detected' : 'How Foundry checks the work'}>✓ Tests: <b>{effectiveTests ?? 'none found'}</b>{testCmd === null && info.testSource === 'project' && <span className="tag">.foundry.json</span>}</button>)}
-              {info?.project?.warnings?.length ? <span className="chip" title={info.project.warnings.join('\n')} style={{ color: 'var(--warn)' }}>⚠ .foundry.json: {info.project.warnings.length} note{info.project.warnings.length > 1 ? 's' : ''}</span> : null}
+                : <button className="chip" onClick={() => setEditTests(true)} title={info.testSource === 'project' ? 'From this project’s .musterd.json' : info.testSource === 'detected' ? 'Auto-detected' : 'How Musterd checks the work'}>✓ Tests: <b>{effectiveTests ?? 'none found'}</b>{testCmd === null && info.testSource === 'project' && <span className="tag">.musterd.json</span>}</button>)}
+              {info?.project?.warnings?.length ? <span className="chip" title={info.project.warnings.join('\n')} style={{ color: 'var(--warn)' }}>⚠ .musterd.json: {info.project.warnings.length} note{info.project.warnings.length > 1 ? 's' : ''}</span> : null}
               {info?.isRepo && info.dirty && <span className="chip" title="Your own uncommitted changes are never touched">● uncommitted changes (safe)</span>}
             </div>
             <button className="btn primary" disabled={!task.trim() || busy || !!offline || noAgents || !!needsSetup} onClick={go}>{busy ? 'Starting…' : 'Build it'} <span style={{ opacity: .6, fontWeight: 500, fontSize: 12 }}>⌘↵</span></button>
@@ -99,7 +99,7 @@ export default function Home() {
 
         {needsSetup && (
           <div className="banner warn">
-            <span><b>{info!.isRepo ? 'This project has no commits yet.' : 'This folder isn’t a git project yet.'}</b> Foundry works on a safe copy and needs git to do that. It will save what’s here as a first snapshot.</span>
+            <span><b>{info!.isRepo ? 'This project has no commits yet.' : 'This folder isn’t a git project yet.'}</b> Musterd works on a safe copy and needs git to do that. It will save what’s here as a first snapshot.</span>
             <button className="btn" onClick={setup} disabled={busy}>Set it up for me</button>
           </div>
         )}

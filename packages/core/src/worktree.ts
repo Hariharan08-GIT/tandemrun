@@ -16,14 +16,14 @@ export function createWorktree(repoDir: string, runId: string): Worktree {
   if (!isRepoWithCommit(repoDir)) throw new Error(`${repoDir} is not a git repo with at least one commit`);
   const repo = git(repoDir, 'rev-parse', '--show-toplevel');
   const base = git(repo, 'rev-parse', 'HEAD');
-  const root = join(repo, '.foundry', 'worktrees');
+  const root = join(repo, '.musterd', 'worktrees');
   mkdirSync(root, { recursive: true });
   const exclude = join(repo, '.git', 'info', 'exclude');
   try {
-    if (existsSync(exclude) && !readFileSync(exclude, 'utf8').includes('.foundry/')) appendFileSync(exclude, '\n.foundry/\n');
+    if (existsSync(exclude) && !readFileSync(exclude, 'utf8').includes('.musterd/')) appendFileSync(exclude, '\n.musterd/\n');
   } catch { /* .git may be a file in nested worktrees; harmless */ }
   const path = join(root, runId);
-  const branch = `foundry/${runId}`;
+  const branch = `musterd/${runId}`;
   git(repo, 'worktree', 'add', '-q', '-b', branch, path, base);
   return { path, branch, repo, base };
 }
@@ -43,7 +43,7 @@ export function changedFiles(wt: Worktree): string[] {
 export function commitAll(wt: Worktree, message: string): boolean {
   git(wt.path, 'add', '-A');
   if (!git(wt.path, 'status', '--porcelain')) return false;
-  git(wt.path, '-c', 'user.name=Foundry', '-c', 'user.email=foundry@localhost', 'commit', '-q', '-m', message);
+  git(wt.path, '-c', 'user.name=Musterd', '-c', 'user.email=musterd@localhost', 'commit', '-q', '-m', message);
   return true;
 }
 

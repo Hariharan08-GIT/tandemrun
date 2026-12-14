@@ -25,7 +25,7 @@ export function initRepo(dir: string): void {
   const st = repoStatus(dir);
   if (!st.isRepo) git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'add', '-A');
-  git(dir, '-c', 'user.name=Foundry', '-c', 'user.email=foundry@localhost', 'commit', '-q', '--allow-empty', '-m', 'Initial commit (created by Foundry)');
+  git(dir, '-c', 'user.name=Musterd', '-c', 'user.email=musterd@localhost', 'commit', '-q', '--allow-empty', '-m', 'Initial commit (created by Musterd)');
 }
 
 /** Best-effort guess of the project's test command so the user never has to type one. */

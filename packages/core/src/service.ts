@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export interface ServiceOptions {
-  /** Absolute path to the node binary and to the foundry CLI entry file. */
+  /** Absolute path to the node binary and to the musterd CLI entry file. */
   node: string; cli: string;
   /** Folder new tasks default to. */
   dir: string;
@@ -13,7 +13,7 @@ export interface ServiceOptions {
 }
 
 export type ServicePlatform = 'linux' | 'darwin';
-export const SERVICE_NAME = 'foundry';
+export const SERVICE_NAME = 'musterd';
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const sysdq = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')}"`;
@@ -21,7 +21,7 @@ const sysdq = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').r
 /** systemd user unit (Linux). */
 export function renderSystemdUnit(o: ServiceOptions): string {
   return `[Unit]
-Description=Foundry: one prompt, a team of coding agents
+Description=Musterd: one prompt, a team of coding agents
 After=network.target
 
 [Service]
@@ -43,7 +43,7 @@ export function renderLaunchdPlist(o: ServiceOptions): string {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>dev.foundry</string>
+  <key>Label</key><string>dev.musterd</string>
   <key>ProgramArguments</key>
   <array>
     <string>${xml(o.node)}</string>
@@ -56,18 +56,18 @@ export function renderLaunchdPlist(o: ServiceOptions): string {
   <dict><key>PATH</key><string>${xml(o.path)}</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>StandardOutPath</key><string>${xml(join(o.logDir, 'foundry.log'))}</string>
-  <key>StandardErrorPath</key><string>${xml(join(o.logDir, 'foundry.err.log'))}</string>
+  <key>StandardOutPath</key><string>${xml(join(o.logDir, 'musterd.log'))}</string>
+  <key>StandardErrorPath</key><string>${xml(join(o.logDir, 'musterd.err.log'))}</string>
 </dict>
 </plist>
 `;
 }
 
 export function serviceFile(platform: ServicePlatform, home = homedir()): string {
-  return platform === 'darwin' ? join(home, 'Library', 'LaunchAgents', 'dev.foundry.plist') : join(home, '.config', 'systemd', 'user', `${SERVICE_NAME}.service`);
+  return platform === 'darwin' ? join(home, 'Library', 'LaunchAgents', 'dev.musterd.plist') : join(home, '.config', 'systemd', 'user', `${SERVICE_NAME}.service`);
 }
 
-/** The commands that turn the file on/off. Shown to the user and run by `foundry service install|uninstall`. */
+/** The commands that turn the file on/off. Shown to the user and run by `musterd service install|uninstall`. */
 export function serviceCommands(platform: ServicePlatform, file: string): { enable: string[][]; disable: string[][] } {
   if (platform === 'darwin') return { enable: [['launchctl', 'load', '-w', file]], disable: [['launchctl', 'unload', '-w', file]] };
   return {

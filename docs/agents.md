@@ -1,12 +1,12 @@
 # Custom agents
 
-Any command-line coding agent can join the team with one small JSON file in `~/.config/foundry/agents/` (override with `FOUNDRY_HOME`). No code, no restart of your projects; use **Advanced → Custom agents → Reload agents** (or restart `foundry web`).
+Any command-line coding agent can join the team with one small JSON file in `~/.config/musterd/agents/` (override with `MUSTERD_HOME`). No code, no restart of your projects; use **Advanced → Custom agents → Reload agents** (or restart `musterd web`).
 
 ```bash
-foundry agent new mycoder --command "mycoder --yes --message {prompt}"   # writes a starting file
-foundry agent check mycoder                                              # validates it, finds the program, sends one test prompt
-foundry agent list                                                       # built-in and custom agents, and any file that was rejected
-foundry agent remove mycoder
+musterd agent new mycoder --command "mycoder --yes --message {prompt}"   # writes a starting file
+musterd agent check mycoder                                              # validates it, finds the program, sends one test prompt
+musterd agent list                                                       # built-in and custom agents, and any file that was rejected
+musterd agent remove mycoder
 ```
 
 `agent new` creates a deliberately cautious file: the agent is **edit-only** (`"read": null`). Edit the JSON to describe its read-only mode if it has one.
@@ -34,7 +34,7 @@ foundry agent remove mycoder
 }
 ```
 
-More templates (plain text output, several accounts) are in [`examples/agents/`](../examples/agents). They are **templates**: replace the command and flags with your CLI's real ones. They are validated by Foundry's test-suite for *format*, not against those CLIs.
+More templates (plain text output, several accounts) are in [`examples/agents/`](../examples/agents). They are **templates**: replace the command and flags with your CLI's real ones. They are validated by Musterd's test-suite for *format*, not against those CLIs.
 
 ## Reference
 
@@ -51,7 +51,7 @@ More templates (plain text output, several accounts) are in [`examples/agents/`]
 | `efforts` | no | The effort values the agent accepts (shown as a menu; empty = no effort setting). |
 | `output` | no | How to read the answer: `{"format":"text"}` (default) or `jsonl` (below). |
 | `env` | no | Environment variables for every run. |
-| `slots` | no | Several accounts: `[{"label": "work", "env": {"KEY": "…"}}, …]`. Foundry spreads work across them and fails over on quota/login errors, like AGY's accounts. |
+| `slots` | no | Several accounts: `[{"label": "work", "env": {"KEY": "…"}}, …]`. Musterd spreads work across them and fails over on quota/login errors, like AGY's accounts. |
 | `strengths` | no | What the planner is told this agent is good at (you can edit it later in Advanced). |
 
 **Placeholders** (inside `command`, `read`, `write`, `model`, `effort`): `{prompt}`, `{model}`, `{effort}`, `{cwd}`. Three whole elements are special: `"{mode_args}"`, `"{model_args}"`, `"{effort_args}"` say *where* those argument groups go; without them they are appended at the end.
@@ -64,9 +64,9 @@ More templates (plain text output, several accounts) are in [`examples/agents/`]
 
 - `command` **must not start with a shell** (`sh`, `bash`, `zsh`, `cmd`, `powershell`…). The prompt contains text from your task and repository; handing it to a shell would let that text run as code. Point `command` at the agent's own program or at a script file instead. The prompt is always passed as a single argument or on stdin, never interpreted.
 - With `promptVia: "arg"`, `command` must contain `{prompt}`.
-- `read` must be present. This is **your declaration** of how read-only is enforced: Foundry cannot verify it. Use `null` unless the CLI has a real read-only/sandbox mode. Agents with `read: null` are only given editing steps, can't be the head, and are skipped by the read-only calibration tasks.
-- A file that fails validation is ignored and reported (`foundry agent list`, Advanced, `foundry doctor`); it never stops Foundry. A custom agent cannot replace a built-in one.
+- `read` must be present. This is **your declaration** of how read-only is enforced: Musterd cannot verify it. Use `null` unless the CLI has a real read-only/sandbox mode. Agents with `read: null` are only given editing steps, can't be the head, and are skipped by the read-only calibration tasks.
+- A file that fails validation is ignored and reported (`musterd agent list`, Advanced, `musterd doctor`); it never stops Musterd. A custom agent cannot replace a built-in one.
 
 ## What a custom agent does *not* get
 
-Foundry's own protections (git worktree isolation, timeouts, stall detection, the test run, the review of changes) apply to every agent. But a custom agent runs **with your user's permissions**, and any sandboxing beyond that is whatever its own CLI provides. Only add agents you trust. See [security](security.md).
+Musterd's own protections (git worktree isolation, timeouts, stall detection, the test run, the review of changes) apply to every agent. But a custom agent runs **with your user's permissions**, and any sandboxing beyond that is whatever its own CLI provides. Only add agents you trust. See [security](security.md).

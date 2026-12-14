@@ -1,16 +1,16 @@
 {
-  "name": "foundry",
+  "name": "musterd",
   "private": true,
   "version": "0.1.0",
-  "description": "Foundry: one prompt, a team of coding agents.",
+  "description": "Musterd: one prompt, a team of coding agents.",
   "type": "module",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @foundry/web",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @musterd/web",
     "test": "node --test packages/core/test/*.test.ts packages/daemon/test/*.test.ts packages/web/test/*.test.ts",
-    "foundry": "node packages/cli/src/index.ts",
+    "musterd": "node packages/cli/src/index.ts",
     "build:package": "node scripts/build-package.mjs",
     "smoke:package": "node scripts/smoke-package.mjs"
   },
@@ -23,16 +23,16 @@
     "typescript": "^5.9.0"
   },
   "bin": {
-    "foundry": "packages/cli/src/index.ts"
+    "musterd": "packages/cli/src/index.ts"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/radheshpai87/agent-foundry.git"
+    "url": "git+https://github.com/radheshpai87/musterd.git"
   },
-  "homepage": "https://github.com/radheshpai87/agent-foundry#readme",
+  "homepage": "https://github.com/radheshpai87/musterd#readme",
   "bugs": {
-    "url": "https://github.com/radheshpai87/agent-foundry/issues"
+    "url": "https://github.com/radheshpai87/musterd/issues"
   },
   "keywords": [
     "ai",

@@ -18,7 +18,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   try {
     res = await fetch(apiBase() + path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
   } catch {
-    throw new ApiError("Can't reach Foundry. Start it with `foundry start` in a terminal.", 'offline', 0);
+    throw new ApiError("Can't reach Musterd. Start it with `musterd start` in a terminal.", 'offline', 0);
   }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(j.error ?? res.statusText, j.code ?? 'error', res.status);

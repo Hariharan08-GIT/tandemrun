@@ -1,6 +1,6 @@
 # Security policy
 
-Foundry runs coding agents on your machine, so security reports are taken seriously. The threat model, including what Foundry does **not** protect, is described in [docs/security.md](docs/security.md).
+Musterd runs coding agents on your machine, so security reports are taken seriously. The threat model, including what Musterd does **not** protect, is described in [docs/security.md](docs/security.md).
 
 ## Reporting a vulnerability
 
@@ -10,4 +10,4 @@ Include what you found, how to reproduce it, and the impact you expect. Please d
 
 ## Supported versions
 
-Foundry is pre-1.0. Fixes are made on the latest release only.
+Musterd is pre-1.0. Fixes are made on the latest release only.

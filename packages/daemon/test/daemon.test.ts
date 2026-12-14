@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BENCHMARKS, Store } from '@foundry/core';
+import { BENCHMARKS, Store } from '@musterd/core';
 import { startDaemon } from '../src/server.ts';
 import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from '../../core/test/helpers.ts';
 
@@ -15,7 +15,7 @@ const solveBench = (c: Ctx): Behavior => {
   return { reply: ({ 'research-config': '5 days in src/env.js', 'research-callchain': 'handleSignup createUser notifyUser sendEmail', 'review-bug': 'REQUEST_CHANGES xs.length - 1 divides wrongly', 'review-clean': 'APPROVE' } as Record<string, string>)[t.id]! };
 };
 
-process.env.FOUNDRY_HOME = mkdtempSync(join(tmpdir(), 'fhome-'));
+process.env.MUSTERD_HOME = mkdtempSync(join(tmpdir(), 'fhome-'));
 const UI = 'http://localhost:4318';
 const isPlan = (c: Ctx) => /Plan the work/.test(c.prompt);
 
@@ -125,7 +125,7 @@ test('full flow: start run -> SSE stream -> diff -> merge into the user branch',
   assert.equal(merged.status, 200);
   assert.equal(readFileSync(join(repo, 'feature.txt'), 'utf8'), 'hello');
   assert.equal(readFileSync(join(repo, 'notes.txt'), 'utf8'), 'my own untracked scratch file', 'untracked files untouched');
-  assert.equal(g('branch', '--list', 'foundry/*').trim(), '', 'branch cleaned up');
+  assert.equal(g('branch', '--list', 'musterd/*').trim(), '', 'branch cleaned up');
   assert.equal((await json(await call('GET', `/api/runs/${id}`))).run.status, 'merged');
   assert.equal((await call('GET', `/api/runs/${id}/diff`)).status, 410);
 });
@@ -135,7 +135,7 @@ test('discard removes the branch and worktree and leaves the project untouched',
   const { id } = await json(await call('POST', '/api/runs', { task: 't', repo }));
   const v = await waitRun(id, (x) => x.run.status === 'done');
   assert.equal((await call('POST', `/api/runs/${id}/discard`, {})).status, 200);
-  assert.equal(g('branch', '--list', 'foundry/*').trim(), '');
+  assert.equal(g('branch', '--list', 'musterd/*').trim(), '');
   assert.equal(existsSync(v.run.worktree), false);
   assert.equal(existsSync(join(repo, 'feature.txt')), false);
 });
@@ -165,7 +165,7 @@ test('stop button: cancel kills the running agent, keeps the branch, marks cance
     assert.equal((await call('POST', `/api/runs/${id}/cancel`, {})).status, 200);
     const v = await waitRun(id, (x) => x.run.status === 'cancelled');
     assert.match(v.run.reason, /stopped by user/);
-    assert.match(g('branch', '--list', 'foundry/*'), /foundry\//);
+    assert.match(g('branch', '--list', 'musterd/*'), /musterd\//);
     assert.equal((await call('POST', `/api/runs/${id}/cancel`, {})).status, 409);
   } finally { agy = prev; }
 });
@@ -251,14 +251,14 @@ test('doctor: structured checks with fixes; ping reports per agent', async () =>
   assert.equal(ping.results[0].agent, 'claude');
 });
 
-test('repo info: project .foundry.json is surfaced (test source, warnings) and its test command is what the run uses', async () => {
+test('repo info: project .musterd.json is surfaced (test source, warnings) and its test command is what the run uses', async () => {
   const { repo, g } = makeRepo();
-  writeFileSync(join(repo, '.foundry.json'), JSON.stringify({ test: 'test -f feature.txt', rules: 'Be careful.', autonomy: 'unattended' }));
-  g('add', '-A'); g('commit', '-q', '-m', 'add foundry config');
+  writeFileSync(join(repo, '.musterd.json'), JSON.stringify({ test: 'test -f feature.txt', rules: 'Be careful.', autonomy: 'unattended' }));
+  g('add', '-A'); g('commit', '-q', '-m', 'add musterd config');
   const info = await json(await call('GET', `/api/repo?path=${encodeURIComponent(repo)}`));
   assert.equal(info.testCmd, 'test -f feature.txt');
   assert.equal(info.testSource, 'project');
-  assert.equal(info.project.file, '.foundry.json');
+  assert.equal(info.project.file, '.musterd.json');
   assert.ok(info.project.warnings.some((w: string) => w.includes('"autonomy"')), 'a repo cannot change autonomy');
   const { id } = await json(await call('POST', '/api/runs', { task: 't', repo }));
   const v = await waitRun(id, (x) => x.run.status === 'done');
@@ -272,7 +272,7 @@ test('repo info: project .foundry.json is surfaced (test source, warnings) and i
 test('custom agents: a JSON agent file shows up in state, can be configured, and reload picks up changes', async () => {
   const { mkdirSync } = await import('node:fs');
   const home = mkdtempSync(join(tmpdir(), 'fhome-plug-'));
-  const prev = process.env.FOUNDRY_HOME; process.env.FOUNDRY_HOME = home;
+  const prev = process.env.MUSTERD_HOME; process.env.MUSTERD_HOME = home;
   mkdirSync(join(home, 'agents'));
   writeFileSync(join(home, 'agents', 'tinybot.json'), JSON.stringify({ id: 'tinybot', label: 'TinyBot', detect: 'node', command: ['node', 'x.js', '{prompt}'], read: null, write: [], efforts: ['fast', 'deep'] }));
   writeFileSync(join(home, 'agents', 'oops.json'), '{ broken');
@@ -294,5 +294,5 @@ test('custom agents: a JSON agent file shows up in state, can be configured, and
     await c2('POST', '/api/agents/reload', {});
     // (slots are injected by the test seam, so the new agent is listed but not installed)
     assert.equal(((await (await c2('GET', '/api/state')).json()) as any).agents.find((a: any) => a.agent === 'other').installed, false);
-  } finally { await d2.close(); process.env.FOUNDRY_HOME = prev; }
+  } finally { await d2.close(); process.env.MUSTERD_HOME = prev; }
 });

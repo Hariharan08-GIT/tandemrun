@@ -1,11 +1,11 @@
 {
-  "name": "@foundry/daemon",
+  "name": "@musterd/daemon",
   "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@foundry/core": "*"
+    "@musterd/core": "*"
   }
 }

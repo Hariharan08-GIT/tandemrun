@@ -12,11 +12,11 @@ labels: bug
 1.
 2.
 
-**Your setup** (paste the output of `foundry doctor`; remove anything private)
+**Your setup** (paste the output of `musterd doctor`; remove anything private)
 
 ```
 ```
 
 **Agents involved** (Claude Code / Codex / AGY / custom) and their versions, if known:
 
-**Run details** (optional): `foundry show <run-id>`
+**Run details** (optional): `musterd show <run-id>`

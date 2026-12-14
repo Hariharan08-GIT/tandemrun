@@ -34,9 +34,9 @@ export function writeFiles(dir: string, files: Record<string, string>) {
 
 /** Run held-out checks (written only after the agent finished, so it cannot read them). */
 async function hidden(dir: string, source: string): Promise<{ score: number; detail: string }> {
-  writeFileSync(join(dir, '.foundry-check.js'), source);
+  writeFileSync(join(dir, '.musterd-check.js'), source);
   try {
-    const { stdout } = await execFileP(process.execPath, ['.foundry-check.js'], { cwd: dir, timeout: 20_000 });
+    const { stdout } = await execFileP(process.execPath, ['.musterd-check.js'], { cwd: dir, timeout: 20_000 });
     const last = stdout.trim().split('\n').pop() ?? '';
     const r = JSON.parse(last) as { passed: number; total: number; failed?: string[] };
     return { score: r.total ? r.passed / r.total : 0, detail: `${r.passed}/${r.total} hidden checks passed${r.failed?.length ? ` (failed: ${r.failed.slice(0, 4).join('; ')})` : ''}` };

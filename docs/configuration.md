@@ -1,12 +1,12 @@
 # Configuration
 
-Everything has a sensible default. Change things in the browser (**Advanced**) or from the terminal (`foundry config <key> <value>`); changes apply to the next run.
+Everything has a sensible default. Change things in the browser (**Advanced**) or from the terminal (`musterd config <key> <value>`); changes apply to the next run.
 
 ## Settings
 
 | Setting | Terminal | What it does |
 |---|---|---|
-| Interface | `foundry ui cli\|web` | What plain `foundry` starts. Switch any time. |
+| Interface | `musterd ui cli\|web` | What plain `musterd` starts. Switch any time. |
 | Autonomy | `config autonomy unattended\|approve` | `approve` shows the plan and waits for your OK. Either way agents only work on a branch. |
 | Head agent | `config head <agent>` | Who plans and supervises. Must be able to run read-only. |
 | Fallback roles | `config research\|build\|review <agent>` | Used only when the head cannot produce a valid plan. |
@@ -17,11 +17,11 @@ Everything has a sensible default. Change things in the browser (**Advanced**) o
 | Limits | `config parallel\|rounds\|timeout\|stall <n>` | Parallel read-only steps (default 3), follow-up fix rounds (2), minutes per step (15), minutes of silence before an agent is stopped (5). |
 | Calibration | `config calibration on\|off` | Whether measured scores steer planning. |
 
-`foundry config` prints everything. The file is `~/.config/foundry/config.json`.
+`musterd config` prints everything. The file is `~/.config/musterd/config.json`.
 
 ### Presets
 
-`foundry preset fast|balanced|thorough` (or the cards in Advanced) set effort and limits together and keep your model choices:
+`musterd preset fast|balanced|thorough` (or the cards in Advanced) set effort and limits together and keep your model choices:
 
 | Preset | Effort | Fix rounds | Step timeout | Parallel |
 |---|---|---|---|---|
@@ -31,9 +31,9 @@ Everything has a sensible default. Change things in the browser (**Advanced**) o
 
 Changing any of these by hand shows "custom".
 
-## Per-project settings: `.foundry.json`
+## Per-project settings: `.musterd.json`
 
-Put a `.foundry.json` in the repository root (`foundry init` creates one) and commit it so the whole team shares it:
+Put a `.musterd.json` in the repository root (`musterd init` creates one) and commit it so the whole team shares it:
 
 ```json
 {
@@ -55,13 +55,13 @@ Put a `.foundry.json` in the repository root (`foundry init` creates one) and co
 | `agentRules` | Extra rules for particular agents. |
 | `head`, `roles`, `maxRounds`, `maxParallel`, `stageTimeoutMin`, `stallMin` | Override your settings for this project. |
 
-**Test command precedence:** what you typed for this run → `.foundry.json` → auto-detected (`npm test` / `pnpm test` / `yarn test` / `bun test`, `go test ./...`, `cargo test`, `python -m pytest -q`, `make test`).
+**Test command precedence:** what you typed for this run → `.musterd.json` → auto-detected (`npm test` / `pnpm test` / `yarn test` / `bun test`, `go test ./...`, `cargo test`, `python -m pytest -q`, `make test`).
 
-**What a repository may *not* set**: the interface, autonomy, models/effort, ports. Those say how Foundry behaves on *your* machine, so unknown or disallowed keys are ignored with a warning shown in the UI. Note that `test` and `setup` are shell commands that run with your permissions, exactly like `npm test` would when you run it yourself, so only run Foundry on repositories you would run the tests of. See [security](security.md).
+**What a repository may *not* set**: the interface, autonomy, models/effort, ports. Those say how Musterd behaves on *your* machine, so unknown or disallowed keys are ignored with a warning shown in the UI. Note that `test` and `setup` are shell commands that run with your permissions, exactly like `npm test` would when you run it yourself, so only run Musterd on repositories you would run the tests of. See [security](security.md).
 
 ## Calibration
 
-`foundry calibrate` (quick: 4 tasks per agent) or `foundry calibrate --full` (11 tasks; an edit-only agent is measured only on the 5 that edit files) gives each agent small tasks in throw-away folders, through the same sandboxed adapters as real runs. It uses real agent calls, so it spends a little quota.
+`musterd calibrate` (quick: 4 tasks per agent) or `musterd calibrate --full` (11 tasks; an edit-only agent is measured only on the 5 that edit files) gives each agent small tasks in throw-away folders, through the same sandboxed adapters as real runs. It uses real agent calls, so it spends a little quota.
 
 | Skill | Examples |
 |---|---|
@@ -76,22 +76,22 @@ Treat it as a sample, not a verdict: the quick set is a sanity check that most a
 
 ## Running in the background
 
-`foundry web` runs while its terminal is open. To keep it running (and start at login):
+`musterd web` runs while its terminal is open. To keep it running (and start at login):
 
 ```bash
-foundry service install --dir ~/code      # --dir = the folder new tasks default to
-foundry service status
-foundry service uninstall
-foundry service print                     # show the file without installing anything
+musterd service install --dir ~/code      # --dir = the folder new tasks default to
+musterd service status
+musterd service uninstall
+musterd service print                     # show the file without installing anything
 ```
 
-Linux writes a **systemd user unit** (`~/.config/systemd/user/foundry.service`) and runs `systemctl --user enable --now foundry`. macOS writes a **launchd agent** (`~/Library/LaunchAgents/dev.foundry.plist`) and runs `launchctl load -w`. The service records your current `PATH` so it can find the agent CLIs. Add `--dry-run` to see what would happen. (macOS: written to spec, not tested on a Mac.)
+Linux writes a **systemd user unit** (`~/.config/systemd/user/musterd.service`) and runs `systemctl --user enable --now musterd`. macOS writes a **launchd agent** (`~/Library/LaunchAgents/dev.musterd.plist`) and runs `launchctl load -w`. The service records your current `PATH` so it can find the agent CLIs. Add `--dry-run` to see what would happen. (macOS: written to spec, not tested on a Mac.)
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
-| `FOUNDRY_HOME` | Config folder (default `~/.config/foundry`). |
-| `FOUNDRY_DATA` | Data folder with the database (default `~/.local/share/foundry`). |
+| `MUSTERD_HOME` | Config folder (default `~/.config/musterd`). |
+| `MUSTERD_DATA` | Data folder with the database (default `~/.local/share/musterd`). |
 
 The browser interface uses fixed local ports **4317** (API) and **4318** (UI), both on `127.0.0.1` only.

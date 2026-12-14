@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUILTIN_KNOWN, type FoundryConfig, type KnownAgents } from './config.ts';
+import { BUILTIN_KNOWN, type MusterdConfig, type KnownAgents } from './config.ts';
 import { detectSetupCmd, detectTestCmd } from './project.ts';
 
-/** What a repository may set for itself in .foundry.json (committed, shared with the team). */
+/** What a repository may set for itself in .musterd.json (committed, shared with the team). */
 export interface ProjectConfig {
   /** Command the kernel runs to verify the work. "" = never run tests for this project. */
   test?: string;
@@ -17,14 +17,14 @@ export interface ProjectConfig {
   maxRounds?: number; maxParallel?: number; stageTimeoutMin?: number; stallMin?: number;
 }
 
-export const PROJECT_FILE = '.foundry.json';
+export const PROJECT_FILE = '.musterd.json';
 const ALLOWED = ['test', 'setup', 'rules', 'agentRules', 'head', 'roles', 'maxRounds', 'maxParallel', 'stageTimeoutMin', 'stallMin'];
 
 export interface LoadedProject { path: string | null; config: ProjectConfig; warnings: string[] }
 
 /**
- * Read and validate <repo>/.foundry.json. Never throws: problems become warnings and the offending keys are ignored.
- * Deliberately not allowed here: interface, autonomy, models/effort, ports — a repository must not change how Foundry
+ * Read and validate <repo>/.musterd.json. Never throws: problems become warnings and the offending keys are ignored.
+ * Deliberately not allowed here: interface, autonomy, models/effort, ports — a repository must not change how Musterd
  * itself behaves on your machine, only describe the project.
  */
 export function loadProjectConfig(repoRoot: string, known: KnownAgents = BUILTIN_KNOWN): LoadedProject {
@@ -75,7 +75,7 @@ export function loadProjectConfig(repoRoot: string, known: KnownAgents = BUILTIN
 }
 
 export interface RunSettings {
-  cfg: FoundryConfig;
+  cfg: MusterdConfig;
   testCmd: string | undefined;
   setupCmd: string | undefined;
   project: LoadedProject;
@@ -85,9 +85,9 @@ export interface RunSettings {
 
 /**
  * Combine the user's settings with the repository's. Precedence for the test command:
- * what the user typed for this run > the project's .foundry.json > auto-detection.
+ * what the user typed for this run > the project's .musterd.json > auto-detection.
  */
-export function resolveRunSettings(cfg: FoundryConfig, repoRoot: string, opts: { testCmd?: string | null; known?: KnownAgents } = {}): RunSettings {
+export function resolveRunSettings(cfg: MusterdConfig, repoRoot: string, opts: { testCmd?: string | null; known?: KnownAgents } = {}): RunSettings {
   const project = loadProjectConfig(repoRoot, opts.known);
   const p = project.config;
   const next = structuredClone(cfg);

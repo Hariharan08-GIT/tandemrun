@@ -6,6 +6,6 @@ labels: enhancement
 
 **What problem would this solve?**
 
-**What would you like Foundry to do?**
+**What would you like Musterd to do?**
 
 **Alternatives you've considered**

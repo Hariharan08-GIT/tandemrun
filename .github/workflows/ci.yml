@@ -23,7 +23,7 @@ jobs:
           git config --global user.email "ci@example.invalid"
       - run: npm ci
       - name: Build the web interface (also generates its type definitions)
-        run: npm run build -w @foundry/web
+        run: npm run build -w @musterd/web
       - run: npm run typecheck
       - run: npm test
       - name: Build the npm package and check it installs and starts

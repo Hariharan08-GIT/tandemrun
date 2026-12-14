@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { agy } from './adapters/agy.ts';
 import { claude } from './adapters/claude.ts';
 import { codex } from './adapters/codex.ts';
-import { configDir, type FoundryConfig } from './config.ts';
+import { configDir, type MusterdConfig } from './config.ts';
 import { genericAdapter, loadSpecs } from './agentspec.ts';
 import type { Adapter, AgentId, Slot } from './types.ts';
 
@@ -11,13 +11,13 @@ export const pluginDir = () => join(configDir(), 'agents');
 
 export interface Registry {
   adapters: Record<AgentId, Adapter>;
-  /** Plugin files that could not be loaded, with the reason (shown in the UI and `foundry doctor`). */
+  /** Plugin files that could not be loaded, with the reason (shown in the UI and `musterd doctor`). */
   errors: { file: string; error: string }[];
   ids(): AgentId[];
   efforts(): Record<AgentId, string[]>;
 }
 
-/** Built-in agents plus any valid JSON agents in ~/.config/foundry/agents. */
+/** Built-in agents plus any valid JSON agents in ~/.config/musterd/agents. */
 export function loadRegistry(dir = pluginDir()): Registry {
   const { specs, errors } = loadSpecs(dir);
   const adapters: Record<AgentId, Adapter> = { ...BUILTIN };
@@ -26,7 +26,7 @@ export function loadRegistry(dir = pluginDir()): Registry {
 }
 
 /** Make sure every known agent has a settings/strengths/rules entry (custom agents are not in the defaults). */
-export function withAgents(cfg: FoundryConfig, adapters: Record<AgentId, Adapter>): FoundryConfig {
+export function withAgents(cfg: MusterdConfig, adapters: Record<AgentId, Adapter>): MusterdConfig {
   const next = structuredClone(cfg);
   for (const [id, a] of Object.entries(adapters)) {
     next.agents[id] ??= { model: '', effort: '' };

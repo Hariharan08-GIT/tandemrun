@@ -15,11 +15,11 @@ export default function Header() {
   }, []);
   return (
     <header className="wrap hdr">
-      <Link href="/" className="logo"><i />Foundry</Link>
+      <Link href="/" className="logo"><i />Musterd</Link>
       <nav className="nav">
         <Link href="/" className={path === '/' ? 'on' : ''}>Home</Link>
         <Link href="/advanced" className={path === '/advanced' ? 'on' : ''}>Advanced</Link>
-        <span title={up ? 'Foundry is running' : up === false ? 'Foundry is not running' : 'Checking…'} style={{ marginLeft: 8 }}>
+        <span title={up ? 'Musterd is running' : up === false ? 'Musterd is not running' : 'Checking…'} style={{ marginLeft: 8 }}>
           <span className={`dot ${up ? 'ok' : up === false ? 'off' : ''}`} />
         </span>
       </nav>

@@ -103,7 +103,7 @@ export function CalibrationPanel({ cal, config, agents, save, onChanged, say }: 
   return (
     <div className="stack cal" style={{ gap: 16 }}>
       <p className="muted" style={{ margin: 0 }}>
-        Foundry gives each agent small coding, bug-fixing, research and review tasks in throw-away folders and scores them with hidden tests and known answers — no AI judging.
+        Musterd gives each agent small coding, bug-fixing, research and review tasks in throw-away folders and scores them with hidden tests and known answers — no AI judging.
         The head then plans using what your agents are <i>actually</i> good at. It uses real agent calls, so it spends a little quota.
       </p>
 

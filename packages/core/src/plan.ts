@@ -1,5 +1,5 @@
 import type { AccessMode, AgentId } from './types.ts';
-import type { FoundryConfig } from './config.ts';
+import type { MusterdConfig } from './config.ts';
 import type { AgentScores } from './store.ts';
 
 export interface PlanStep {
@@ -99,7 +99,7 @@ export function skillScore(sc: AgentScores | undefined, skills: string[]): numbe
 }
 
 /** Best measured agent for a role (needs measurements for at least two agents), else the configured one. */
-export function bestAgent(role: 'research' | 'build' | 'review', cfg: FoundryConfig, available: AgentId[], scores?: Scores, canRead: (a: AgentId) => boolean = () => true): AgentId {
+export function bestAgent(role: 'research' | 'build' | 'review', cfg: MusterdConfig, available: AgentId[], scores?: Scores, canRead: (a: AgentId) => boolean = () => true): AgentId {
   // research/review steps are read-only, so only agents that can run read-only qualify
   const eligible = role === 'build' ? available : available.filter(canRead);
   if (!eligible.length) return available[0]!;
@@ -121,7 +121,7 @@ export function measuredLine(agent: AgentId, scores?: Scores): string {
 }
 
 /** Used when the head cannot produce a valid plan: the Phase 0 research -> build -> review shape. */
-export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentId[], scores?: Scores, canRead?: (a: AgentId) => boolean): Plan {
+export function fallbackPlan(task: string, cfg: MusterdConfig, available: AgentId[], scores?: Scores, canRead?: (a: AgentId) => boolean): Plan {
   const pick = (role: 'research' | 'build' | 'review'): AgentId => bestAgent(role, cfg, available, scores, canRead);
   return {
     note: 'fallback plan (head could not produce a valid one)',
@@ -135,7 +135,7 @@ export function fallbackPlan(task: string, cfg: FoundryConfig, available: AgentI
 
 const STEP_SCHEMA = `{ "id": "s1", "agent": "<agent>", "mode": "read" | "write", "goal": "<what this step must achieve>", "needs": ["<earlier step ids>"] }`;
 
-export function planPrompt(task: string, cfg: FoundryConfig, available: AgentId[], files: string, scores?: Scores, canRead: (a: AgentId) => boolean = () => true): string {
+export function planPrompt(task: string, cfg: MusterdConfig, available: AgentId[], files: string, scores?: Scores, canRead: (a: AgentId) => boolean = () => true): string {
   return `You are the HEAD agent of a team of coding agents. Plan the work; do not do it now.
 Reply with ONE JSON object and nothing else.
 
@@ -169,12 +169,12 @@ export interface Digest {
   remainingSteps: number;
 }
 
-export function houseRules(cfg: FoundryConfig, forHead = false, agent?: AgentId): string {
+export function houseRules(cfg: MusterdConfig, forHead = false, agent?: AgentId): string {
   const parts = [cfg.instructions.global, forHead ? cfg.instructions.head : '', agent ? cfg.instructions.byAgent[agent] ?? '' : ''].map((x) => x.trim()).filter(Boolean);
   return parts.length ? `\nUSER'S HOUSE RULES (follow these):\n${parts.join('\n')}\n` : '';
 }
 
-export function decisionPrompt(d: Digest, cfg: FoundryConfig, available: AgentId[]): string {
+export function decisionPrompt(d: Digest, cfg: MusterdConfig, available: AgentId[]): string {
   return `You are the HEAD agent supervising a team. Decide what happens next. Reply with ONE JSON object and nothing else.
 
 TASK: ${d.task}

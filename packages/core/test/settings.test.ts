@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULTS, PRESETS, agy, bestAgent, claude, codex, fallbackPlan, loadConfig, matchingPreset, measuredLine, planPrompt, presetPatch, validateConfigPatch, type FoundryConfig } from '../src/index.ts';
+import { DEFAULTS, PRESETS, agy, bestAgent, claude, codex, fallbackPlan, loadConfig, matchingPreset, measuredLine, planPrompt, presetPatch, validateConfigPatch, type MusterdConfig } from '../src/index.ts';
 
-const cur = (): FoundryConfig => structuredClone(DEFAULTS);
+const cur = (): MusterdConfig => structuredClone(DEFAULTS);
 const slot = { id: 'x', label: 'x', prefix: ['x'] };
 const o = (extra: object) => ({ prompt: 'p', cwd: '/w', mode: 'read' as const, timeoutMs: 1000, ...extra });
 
@@ -57,7 +57,7 @@ test('presets: patch keeps models, sets effort+limits; matchingPreset recognises
   assert.equal(patch.agents!.claude!.model, 'opus');
   assert.equal(patch.agents!.agy!.effort, 'high');
   assert.equal(patch.maxRounds, PRESETS.thorough!.limits.maxRounds);
-  const applied = { ...c, ...patch } as FoundryConfig;
+  const applied = { ...c, ...patch } as MusterdConfig;
   assert.equal(matchingPreset(applied), 'thorough');
   assert.equal(matchingPreset({ ...applied, maxRounds: 1 }), null, 'customised');
   assert.equal(matchingPreset(cur()), 'balanced');
@@ -65,7 +65,7 @@ test('presets: patch keeps models, sets effort+limits; matchingPreset recognises
 });
 
 test('loadConfig: an old config file without the new keys still loads with defaults', () => {
-  process.env.FOUNDRY_HOME = mkdtempSync(join(tmpdir(), 'fcfg-'));
+  process.env.MUSTERD_HOME = mkdtempSync(join(tmpdir(), 'fcfg-'));
   const c = loadConfig();
   assert.deepEqual(c.agents.claude, { model: '', effort: '' });
   assert.equal(c.useCalibration, true);

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Adapter, AgentId, Slot } from '../src/index.ts';
 
-export interface Behavior { reply?: string; delay?: number; writes?: [string, string]; quota?: boolean; hang?: boolean; fail?: boolean }
+export interface Behavior { acts?: string[]; actGap?: number; reply?: string; delay?: number; writes?: [string, string]; quota?: boolean; hang?: boolean; fail?: boolean }
 export interface Ctx { prompt: string; mode: string; slot: Slot; model?: string; effort?: string }
 
 /** A scriptable fake agent: the handler decides, per call, what the process does. */
@@ -20,6 +20,7 @@ export function fake(id: AgentId, handler: (c: Ctx) => Behavior): Adapter {
         (async () => {
           if (b.hang) { setInterval(() => {}, 1000); return; }
           if (b.quota) { console.log(JSON.stringify({ rate: true })); process.exit(1); }
+          for (const a of b.acts ?? []) { console.log(JSON.stringify({ act: a })); if (b.actGap) await new Promise((r) => setTimeout(r, b.actGap)); }
           if (b.delay) await new Promise((r) => setTimeout(r, b.delay));
           if (b.writes) fs.writeFileSync(b.writes[0], b.writes[1]);
           if (b.fail) { console.log(JSON.stringify({ done: false })); return; }
@@ -31,6 +32,7 @@ export function fake(id: AgentId, handler: (c: Ctx) => Behavior): Adapter {
     parse(line) {
       const j = JSON.parse(line);
       if (j.rate) return [{ type: 'rate_limit', detail: 'quota' }];
+      if (j.act) { const [k, ...rest] = String(j.act).split('|'); return rest.length ? [{ type: 'activity', act: k as any, label: rest.join('|') }] : [{ type: 'activity', act: 'read', label: j.act }]; }
       if (j.text) return [{ type: 'text', text: j.text }];
       return 'done' in j ? [{ type: 'done', ok: j.done }] : [];
     },

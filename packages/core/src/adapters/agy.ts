@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Adapter, AgentEvent, Slot } from '../types.ts';
 import { AUTH_RE, RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
+import { describeTool } from '../activity.ts';
 
 const POOL_DIR = join(homedir(), '.gemini-accounts');
 
@@ -41,7 +42,7 @@ export const agy: Adapter = {
     args.push('-p', o.prompt);
     return { cmd: cmd!, args, stdin: null };
   },
-  parse(line) {
+  parse(line, ctx) {
     const j = tryJson(line);
     if (!j) {
       // Plain-text lines are auth prompts or CLI errors, not agent output.
@@ -54,6 +55,7 @@ export const agy: Adapter = {
     else if (j.event === 'step_update') {
       const s = j.step_update ?? {};
       if (s.step_type === 'agent_response' && s.text_delta) out.push({ type: 'text', text: s.text_delta, delta: true });
+      else if (s.step_type === 'tool' && s.state === 'ACTIVE') out.push({ type: 'activity', ...describeTool(String(s.tool_name ?? s.tool_info?.name ?? 'tool'), s.tool_info?.parameters, ctx?.cwd) });
     } else if (j.event === 'result') {
       const r = j.result ?? {};
       const u = r.usage ?? {};

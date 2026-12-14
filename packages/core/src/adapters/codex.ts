@@ -1,5 +1,6 @@
 import type { Adapter, AgentEvent } from '../types.ts';
 import { RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
+import { describeTool, shortPath } from '../activity.ts';
 
 export const codex: Adapter = {
   id: 'codex',
@@ -18,14 +19,25 @@ export const codex: Adapter = {
     args.push('-'); // prompt on stdin
     return { cmd: cmd!, args, stdin: o.prompt };
   },
-  parse(line) {
+  parse(line, ctx) {
     const j = tryJson(line);
     if (!j) return [];
     const out: AgentEvent[] = [];
     switch (j.type) {
       case 'thread.started': out.push({ type: 'session', sessionId: j.thread_id }); break;
+      case 'item.started': {
+        const it = j.item ?? {};
+        if (it.type === 'command_execution') out.push({ type: 'activity', ...describeTool('Bash', { command: it.command }, ctx?.cwd) });
+        else if (it.type === 'web_search') out.push({ type: 'activity', ...describeTool('WebSearch', { query: it.query }) });
+        else if (it.type === 'reasoning') out.push({ type: 'activity', act: 'think', label: 'Thinking…' });
+        break;
+      }
       case 'item.completed':
         if (j.item?.type === 'agent_message' && j.item.text) out.push({ type: 'text', text: j.item.text });
+        else if (j.item?.type === 'file_change') {
+          const files = (Array.isArray(j.item.changes) ? j.item.changes : []).map((c: { path?: string }) => c?.path).filter(Boolean) as string[];
+          out.push({ type: 'activity', act: 'edit', label: files.length ? `Edited ${files.slice(0, 3).map((f) => shortPath(f, ctx?.cwd)).join(', ')}${files.length > 3 ? ` +${files.length - 3} more` : ''}` : 'Edited files' });
+        }
         break; // item type "error" here is a non-fatal warning (e.g. skills budget)
       case 'turn.completed': {
         const u = j.usage ?? {};

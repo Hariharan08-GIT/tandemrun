@@ -1,0 +1,49 @@
+// Turns an agent's tool calls into short, plain labels ("Reading src/app.ts", "Running npm test")
+// so the UI and terminal can show what each agent is doing right now. Pure functions, no I/O.
+import type { ActivityKind } from './types.ts';
+
+const clip = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+
+/** Show paths inside the agent's working directory relative to it. */
+const rel = (s: string, cwd?: string) => (cwd ? s.split(cwd.replace(/\/$/, '') + '/').join('') : s);
+
+/** Absolute paths are long and noisy: keep the last three segments. */
+export function shortPath(p: unknown, cwd?: string): string {
+  const s = rel(String(p ?? '').trim(), cwd);
+  if (!s) return 'a file';
+  const parts = s.split('/').filter(Boolean);
+  return parts.length > 3 ? '…/' + parts.slice(-3).join('/') : s;
+}
+
+/** `/usr/bin/zsh -lc 'cat a.js'` -> `cat a.js` (Codex wraps every command in a login shell). */
+export function shortCommand(cmd: unknown, cwd?: string): string {
+  let s = rel(String(cmd ?? '').trim(), cwd);
+  const m = /^(?:\S*\/)?(?:ba|z|fi|da)?sh\s+-\w*c\s+(['"])([\s\S]*)\1$/.exec(s) ?? /^(?:\S*\/)?(?:ba|z|fi|da)?sh\s+-\w*c\s+([\s\S]+)$/.exec(s);
+  if (m) s = m[m.length - 1]!;
+  return clip(s, 80);
+}
+
+export interface Described { act: ActivityKind; label: string }
+
+/** Map a tool name + its input to a label. Knows the common tool names of all three built-in agents; anything else is "Using <tool>". */
+export function describeTool(name: string, input: Record<string, unknown> | undefined, cwd?: string): Described {
+  const i = input ?? {};
+  const n = name.toLowerCase().replace(/[^a-z]/g, '');
+  const path = i.file_path ?? i.path ?? i.Path ?? i.AbsolutePath ?? i.TargetFile ?? i.notebook_path ?? i.filePath;
+  const query = i.pattern ?? i.query ?? i.Query ?? i.Pattern ?? i.SearchPath;
+  if (['read', 'readfile', 'viewfile', 'view', 'cat'].includes(n)) return { act: 'read', label: `Reading ${shortPath(path, cwd)}` };
+  if (['grep', 'search', 'grepsearch', 'codebasesearch', 'findbyname', 'glob', 'listdir', 'ls'].includes(n)) {
+    return { act: 'search', label: n === 'glob' || n === 'findbyname' ? `Finding files ${clip(String(query ?? path ?? ''), 50)}`.trim() : n === 'listdir' || n === 'ls' ? `Listing ${shortPath(path, cwd)}` : `Searching for "${clip(String(query ?? ''), 50)}"` };
+  }
+  if (['edit', 'multiedit', 'replacefilecontent', 'editfile', 'notebookedit', 'applypatch', 'strreplace'].includes(n)) return { act: 'edit', label: `Editing ${shortPath(path, cwd)}` };
+  if (['write', 'writefile', 'writetofile', 'createfile'].includes(n)) return { act: 'edit', label: `Writing ${shortPath(path, cwd)}` };
+  if (['bash', 'runcommand', 'shell', 'exec', 'commandexecution'].includes(n)) return { act: 'run', label: `Running ${shortCommand(i.command ?? i.CommandLine ?? i.cmd, cwd)}` };
+  if (['websearch', 'searchweb'].includes(n)) return { act: 'web', label: `Searching the web: ${clip(String(i.query ?? i.Query ?? ''), 60)}` };
+  if (['webfetch', 'readurlcontent', 'fetch'].includes(n)) {
+    let host = String(i.url ?? i.Url ?? '');
+    try { host = new URL(host).host; } catch { /* keep as is */ }
+    return { act: 'web', label: `Fetching ${clip(host, 50) || 'a web page'}` };
+  }
+  if (n === 'task' || n === 'agent') return { act: 'other', label: `Delegating: ${clip(String(i.description ?? ''), 60)}` };
+  return { act: 'other', label: `Using ${name}` };
+}

@@ -6,7 +6,11 @@ export type BuiltinAgent = 'claude' | 'agy' | 'codex';
 /** read = may inspect/search only. write = may edit files inside its workdir. */
 export type AccessMode = 'read' | 'write';
 
+/** What kind of thing an agent is doing, for the live view (icons / grouping). */
+export type ActivityKind = 'read' | 'search' | 'edit' | 'run' | 'web' | 'think' | 'other';
+
 export type AgentEvent =
+  | { type: 'activity'; act: ActivityKind; label: string }
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string; delta?: boolean }
   | { type: 'usage'; inputTokens: number; outputTokens: number; costUsd?: number }
@@ -69,7 +73,8 @@ export interface Adapter {
   detect(): Promise<Slot[]>;
   build(slot: Slot, opts: RunOpts): Command;
   /** Parse one stdout line into zero or more normalized events. */
-  parse(line: string): AgentEvent[];
+  /** `ctx.cwd` is the agent's working directory, so labels can show paths relative to it. */
+  parse(line: string, ctx?: { cwd: string }): AgentEvent[];
 }
 
 export interface RunResult {

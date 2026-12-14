@@ -10,7 +10,7 @@ import {
 import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
 import { killAgents, runAgent } from './runner.ts';
 import { Store } from './store.ts';
-import type { AccessMode, Adapter, AgentId, RunResult, Slot } from './types.ts';
+import type { AccessMode, Adapter, AgentEvent, AgentId, RunResult, Slot, ActivityKind } from './types.ts';
 import {
   changedFiles, commitAll, createWorktree, diffAgainstBase, listFiles, removeWorktree, type Worktree,
 } from './worktree.ts';
@@ -28,6 +28,10 @@ export type RunEvent =
   | { kind: 'step_started'; id: string; agent: AgentId; slot: string; mode: AccessMode }
   | { kind: 'step_failover'; id: string; from: string; reason: string }
   | { kind: 'step_heartbeat'; id: string; agent: AgentId; elapsedSec: number; idleSec: number }
+  /** What the agent is doing right now (a tool call). Throttled and capped per attempt. */
+  | { kind: 'step_activity'; id: string; agent: AgentId; act: ActivityKind; label: string }
+  /** The agent's latest narration, clipped. Only for plan steps (not the head's JSON). */
+  | { kind: 'step_say'; id: string; agent: AgentId; text: string }
   | { kind: 'step_finished'; id: string; agent: AgentId; ok: boolean; status: StepStatus; summary: string; durationMs: number; changed?: boolean }
   | { kind: 'verify'; ok: boolean; cmd: string; output: string }
   | { kind: 'deciding'; round: number }
@@ -136,14 +140,15 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
         elapsedSec: Math.round((Date.now() - began) / 1000), idleSec: Math.round((Date.now() - lastActivity) / 1000) }), deps.heartbeatMs ?? 20_000);
       hb.unref?.();
       let result: RunResult;
+      const feed = makeFeed(emit, stepId, agent, steps.has(stepId));
       try {
         const adapter = adaptersMap[agent];
         if (!adapter) throw new Error(`unknown agent "${agent}"`);
         result = await runAgent(adapter, lease.slot, {
           prompt, cwd: wt.path, mode, tag: id, model: agentSettings(cfg, agent).model || undefined, effort: agentSettings(cfg, agent).effort || undefined, timeoutMs: cfg.stageTimeoutMin * 60_000, stallMs: cfg.stallMin * 60_000,
           onActivity: () => { lastActivity = Date.now(); },
-        });
-      } finally { clearInterval(hb); }
+        }, feed.onEvent);
+      } finally { clearInterval(hb); feed.flush(); }
       const login = result.events.some((e) => e.type === 'error' && /needs login/.test(e.message));
       const outcome: Outcome = result.ok ? 'ok' : result.rateLimited ? 'quota' : login ? 'login' : 'error';
       pool.release(lease, outcome);
@@ -369,3 +374,28 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
 }
 
 export { dataDir };
+
+
+const clipSay = (s: string, n = 400) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? '…' + t.slice(-(n - 1)) : t; };
+
+/**
+ * Forwards an agent's parsed events to the run as `step_activity` (tool calls) and `step_say` (narration).
+ * Repeats are dropped, narration is throttled, and each attempt is capped, so a chatty agent cannot flood the event log.
+ */
+export function makeFeed(emit: (e: RunEvent) => void, id: string, agent: AgentId, withSay: boolean, now: () => number = Date.now, maxActivity = 150, sayEveryMs = 1200) {
+  let last = '', count = 0, say = '', sayAt = 0, sayDirty = false;
+  const pushSay = () => { if (withSay && sayDirty && say.trim()) { emit({ kind: 'step_say', id, agent, text: clipSay(say) }); sayAt = now(); sayDirty = false; } };
+  return {
+    onEvent(e: AgentEvent) {
+      if (e.type === 'activity') {
+        if (e.label === last || count >= maxActivity) return;
+        last = e.label; count++;
+        emit({ kind: 'step_activity', id, agent, act: e.act, label: e.label });
+      } else if (e.type === 'text') {
+        say = e.delta ? say + e.text : e.text; sayDirty = true;
+        if (now() - sayAt >= sayEveryMs) pushSay();
+      }
+    },
+    flush: pushSay,
+  };
+}

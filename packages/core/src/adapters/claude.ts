@@ -1,5 +1,6 @@
 import type { Adapter, AgentEvent } from '../types.ts';
 import { RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
+import { describeTool } from '../activity.ts';
 
 const READ_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch';
 const WRITE_TOOLS = 'Read,Grep,Glob,Edit,Write,NotebookEdit';
@@ -21,13 +22,17 @@ export const claude: Adapter = {
     if (effort) args.push('--effort', effort);
     return { cmd: cmd!, args, stdin: o.prompt };
   },
-  parse(line) {
+  parse(line, ctx) {
     const j = tryJson(line);
     if (!j) return [];
     const out: AgentEvent[] = [];
     if (j.type === 'system' && j.subtype === 'init' && j.session_id) out.push({ type: 'session', sessionId: j.session_id });
     else if (j.type === 'assistant') {
-      for (const b of j.message?.content ?? []) if (b.type === 'text' && b.text) out.push({ type: 'text', text: b.text });
+      for (const b of j.message?.content ?? []) {
+        if (b.type === 'text' && b.text) out.push({ type: 'text', text: b.text });
+        else if (b.type === 'tool_use' && b.name) out.push({ type: 'activity', ...describeTool(String(b.name), b.input, ctx?.cwd) });
+        else if (b.type === 'thinking') out.push({ type: 'activity', act: 'think', label: 'Thinking…' });
+      }
     } else if (j.type === 'rate_limit_event') {
       const st = j.rate_limit_info?.status;
       if (st && st !== 'allowed' && st !== 'allowed_warning') out.push({ type: 'rate_limit', detail: String(st) });

@@ -79,7 +79,7 @@ export async function runAgent(
     if (c.stdin != null) child.stdin.write(c.stdin);
     child.stdin.end();
 
-    const flushLine = (line: string) => { if (line.trim()) for (const e of adapter.parse(line)) emit(e); };
+    const flushLine = (line: string) => { if (line.trim()) for (const e of adapter.parse(line, { cwd: opts.cwd })) emit(e); };
     child.stdout.on('data', (d: Buffer) => {
       bump();
       buf += d.toString('utf8');

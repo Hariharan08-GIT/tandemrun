@@ -18,3 +18,4 @@ export * from './projectconfig.ts';
 export * from './doctor.ts';
 export * from './registry.ts';
 export * from './service.ts';
+export * from './activity.ts';

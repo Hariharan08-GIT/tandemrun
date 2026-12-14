@@ -284,3 +284,23 @@ test('engine: write steps are told how to edit and not to claim unmade changes',
   assert.match(prompts[0]!, /file-editing tools/);
   assert.match(prompts[0]!, /do not claim you ran it/);
 });
+
+test('engine: agents’ tool activity reaches the run as step_activity (and narration as step_say) for plan steps', async () => {
+  const { repo } = makeRepo();
+  const r = rig({
+    claude: (c) => isPlan(c)
+      ? { acts: ['Reading README.md'], reply: PLAN([step('s1', 'codex', 'read'), step('s2', 'claude', 'read', ['s1'])]) }
+      : { reply: 'APPROVE fine' },
+    codex: () => ({ acts: ['Reading src/a.ts', 'Searching for "x"', 'Searching for "x"'], reply: 'found it' }),
+  });
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  const acts = r.events.filter((e): e is Extract<RunEvent, { kind: 'step_activity' }> => e.kind === 'step_activity');
+  assert.deepEqual(acts.filter((e) => e.id === 's1').map((e) => e.label), ['Reading src/a.ts', 'Searching for "x"'], 'repeats dropped');
+  assert.ok(acts.some((e) => !new Set(r.events.filter((x) => x.kind === 'step_started').map((x: any) => x.id)).has(e.id)), 'the head’s own activity is reported under its call id');
+  const says = r.events.filter((e) => e.kind === 'step_say') as Extract<RunEvent, { kind: 'step_say' }>[];
+  assert.ok(says.some((e) => e.id === 's1' && e.text === 'found it'));
+  const stepIds = new Set(r.events.filter((e) => e.kind === 'step_started').map((e: any) => e.id));
+  assert.deepEqual(says.filter((e) => !stepIds.has(e.id)).map((e) => e.id), [], 'no narration for head calls (it is raw JSON)');
+  // persisted, so a page opened later (or `tandemrun show`) can replay it
+  assert.ok(r.store.listEvents(report.id).some((e) => e.kind === 'step_activity'));
+});

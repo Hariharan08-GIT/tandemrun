@@ -26,3 +26,7 @@ jobs:
         run: npm run build -w @foundry/web
       - run: npm run typecheck
       - run: npm test
+      - name: Build the npm package and check it installs and starts
+        run: |
+          npm run build:package -- --skip-web
+          npm run smoke:package

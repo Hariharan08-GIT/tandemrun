@@ -1,0 +1,37 @@
+name: Release
+
+# Publishes to npm when a version tag (v0.1.0, v0.2.0, ...) is pushed.
+# Needs a repository secret named NPM_TOKEN (an npm "automation" or granular publish token).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write   # lets npm record build provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Configure git identity (tests create commits in temporary repositories)
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Tag matches package version
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm run build:package
+      - run: npm run smoke:package
+      - name: Publish
+        run: npm publish build/package --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

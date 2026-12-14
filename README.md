@@ -82,7 +82,7 @@ Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, th
 
 | | |
 |---|---|
-| **Browser or terminal** | One engine, two interfaces, switch any time. Live lanes per agent, plan approval, Stop, diff viewer, one-click merge/discard. |
+| **Browser or terminal** | One engine, two interfaces, switch any time. Live lanes per agent that show what each one is doing right now (files it reads, commands it runs, what it edits), plan approval, Stop, diff viewer, one-click merge/discard. |
 | **Measured, not assumed** | `tandemrun calibrate` gives each agent small coding, bug-fixing, research and review tasks scored by **hidden tests and known answers, never an AI judge**. The planner uses the results. |
 | **One agent, many accounts** | Several logins of the same agent are *slots* of one agent: work is spread across them, backed off on quota errors, failed over automatically. |
 | **Custom agents, no code** | Add any CLI agent with a small [JSON file](docs/agents.md): text or streaming-JSON output, per-mode flags, model/effort templates, multi-account slots. |

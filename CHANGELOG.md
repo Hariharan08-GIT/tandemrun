@@ -2,6 +2,11 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [Unreleased]
+
+### Added
+- **See what each agent is doing.** Every step now shows a live "now" line ("Reading src/app.ts", "Running npm test", "Editing math.js") plus a timeline that stays after the step finishes, and the top status line says what each agent is doing. Works for Claude Code, Codex and AGY; `tandemrun run` prints the same lines. Repeats are dropped and each attempt is capped, so a chatty agent cannot flood the run history.
+
 ## [0.1.0] - 2026-12-13
 
 First public release.

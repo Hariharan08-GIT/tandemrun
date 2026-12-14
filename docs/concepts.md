@@ -17,6 +17,10 @@
 6. **Supervise.** A clean run (all steps done, tests pass, review says APPROVE) ends without another head call. Otherwise the head sees a digest and may add fix steps (up to `maxRounds`) or give up. **The kernel has the final word**: "done" is overridden if tests fail or nothing changed.
 7. **Hand over.** You review the diff and merge, or discard.
 
+## Watching what each agent does
+
+While a step runs, its card shows a live "now" line, such as *Reading src/app.ts*, *Searching for "login"*, *Running npm test* or *Editing math.js*, and the agent's latest words. A timeline of everything it did stays on the card after the step finishes, and `tandemrun run` prints the same lines in the terminal. Paths are shown relative to the project. Built-in agents report their tool calls; a [custom agent](agents.md) shows its latest output text instead.
+
 ## Things Tandemrun watches for
 
 - An agent that stays silent too long is stopped (`stallMin`); every step has a hard timeout (`stageTimeoutMin`).

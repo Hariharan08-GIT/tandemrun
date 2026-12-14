@@ -19,3 +19,4 @@ export * from './doctor.ts';
 export * from './registry.ts';
 export * from './service.ts';
 export * from './activity.ts';
+export * from './merge.ts';

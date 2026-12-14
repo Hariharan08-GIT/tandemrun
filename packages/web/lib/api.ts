@@ -27,7 +27,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export interface Config {
   ui: 'cli' | 'web'; head: AgentId; roles: { research: AgentId; build: AgentId; review: AgentId };
-  autonomy: 'unattended' | 'approve'; stageTimeoutMin: number; stallMin: number; maxParallel: number; maxRounds: number; maxSteps: number;
+  autonomy: 'unattended' | 'approve'; autoMerge: 'never' | 'new' | 'always'; stageTimeoutMin: number; stallMin: number; maxParallel: number; maxRounds: number; maxSteps: number;
   strengths: Record<string, string>;
   agents: Record<string, { model: string; effort: string }>;
   instructions: { global: string; head: string; byAgent: Record<string, string> };

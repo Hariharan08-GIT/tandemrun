@@ -7,6 +7,7 @@ Everything has a sensible default. Change things in the browser (**Advanced**) o
 | Setting | Terminal | What it does |
 |---|---|---|
 | Interface | `tandemrun ui cli\|web` | What plain `tandemrun` starts. Switch any time. |
+| Merge finished work | `config automerge never\|new\|always` | `new` (default): a brand-new, empty project gets the finished files in its folder straight away; an existing project is left for you to review and merge. `always` merges every successful run (skipped, with a reason, if your project has uncommitted changes); `never` always waits for you. Or merge by hand: the **Merge changes** button, or `tandemrun merge <run-id>`. |
 | Autonomy | `config autonomy unattended\|approve` | `approve` shows the plan and waits for your OK. Either way agents only work on a branch. |
 | Head agent | `config head <agent>` | Who plans and supervises. Must be able to run read-only. |
 | Fallback roles | `config research\|build\|review <agent>` | Used only when the head cannot produce a valid plan. |

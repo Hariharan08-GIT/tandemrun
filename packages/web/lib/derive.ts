@@ -92,6 +92,8 @@ export function derive(events: RunEvt[], labels?: Labels): RunState {
         st.headNow = undefined;
         log(e, e.action === 'done' ? 'Finished: everything checks out' : e.action === 'add_steps' ? `Adding follow-up steps: ${e.reason}` : `Giving up: ${e.reason}`, e.action === 'done' ? 'good' : e.action === 'add_steps' ? 'info' : 'bad');
         break;
+      case 'merged': log(e, `Merged into your project (${e.into})`, 'good'); break;
+      case 'merge_skipped': log(e, `Not merged automatically: ${e.reason}`, 'bad'); break;
       case 'run_finished': st.phase = 'finished'; st.finished = { ok: e.ok, reason: e.reason, cancelled: st.finished?.cancelled ?? false }; break;
     }
     // steps added by a later round show up through the next 'plan'-less path: derive them from step_started when unknown

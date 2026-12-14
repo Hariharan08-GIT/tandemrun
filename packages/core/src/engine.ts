@@ -10,6 +10,7 @@ import {
 import { PoolExhausted, SlotPool, type Outcome } from './pool.ts';
 import { killAgents, runAgent } from './runner.ts';
 import { Store } from './store.ts';
+import { isEmptyBase, mergeRun } from './merge.ts';
 import type { AccessMode, Adapter, AgentEvent, AgentId, RunResult, Slot, ActivityKind } from './types.ts';
 import {
   changedFiles, commitAll, createWorktree, diffAgainstBase, listFiles, removeWorktree, type Worktree,
@@ -36,6 +37,9 @@ export type RunEvent =
   | { kind: 'verify'; ok: boolean; cmd: string; output: string }
   | { kind: 'deciding'; round: number }
   | { kind: 'decision'; round: number; action: Decision['action']; reason: string; by: 'head' | 'kernel' }
+  /** The finished work was merged into the project automatically. */
+  | { kind: 'merged'; into: string; auto: true }
+  | { kind: 'merge_skipped'; reason: string }
   | { kind: 'run_finished'; ok: boolean; reason: string };
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
@@ -51,6 +55,8 @@ export interface RunReport {
   id: string; task: string; branch: string; worktree: string; base: string;
   ok: boolean; reason: string; planSource: 'head' | 'fallback'; rounds: number;
   steps: StepResult[]; changedFiles: string[]; cancelled?: boolean;
+  /** Set when the work was merged into the project automatically (see the autoMerge setting). */
+  merged?: { into: string };
 }
 
 export interface EngineDeps {
@@ -112,10 +118,24 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
   const finish = (ok: boolean, reason: string, cancelled = false): RunReport => {
     store.finishRun(id, cancelled ? 'cancelled' : ok ? 'done' : 'failed', ok, reason);
     emit({ kind: 'run_finished', ok, reason });
-    return {
+    const report: RunReport = {
       id, task: opts.task, branch: wt.branch, worktree: wt.path, base: wt.base, ok, reason, planSource, rounds, cancelled,
       steps: order.map((i) => { const { def: _d, ...r } = steps.get(i)!; return r; }), changedFiles: files,
     };
+    // Finished and successful: put the work into the project straight away when the user asked for that
+    // (or when the project was brand new, so there was nothing to protect).
+    const policy = cfg.autoMerge ?? 'new';
+    if (ok && !cancelled && changedFiles(wt).length > 0 && (policy === 'always' || (policy === 'new' && isEmptyBase(wt.repo, wt.base)))) {
+      try {
+        const { into } = mergeRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path, base: wt.base });
+        store.setRunStatus(id, 'merged');
+        emit({ kind: 'merged', into, auto: true });
+        report.merged = { into };
+      } catch (e) {
+        emit({ kind: 'merge_skipped', reason: (e as Error).message });
+      }
+    }
+    return report;
   };
 
   /** Run one prompt on an agent, failing over across its slots. Used by steps AND head calls. */

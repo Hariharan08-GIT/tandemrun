@@ -107,3 +107,10 @@ test('planPrompt tells the head the measured numbers and the user\'s house rules
   assert.match(measuredLine('agy', { agy: { ...scores(1, 1, 1).agy, stale: true } }), /different model\/effort/);
   assert.equal(measuredLine('agy', {}), '');
 });
+
+test('autoMerge: accepts never | new | always and rejects anything else; the default is "new"', () => {
+  assert.equal(DEFAULTS.autoMerge, 'new');
+  for (const v of ['never', 'new', 'always']) assert.deepEqual(validateConfigPatch({ autoMerge: v }, cur()), { ok: true, value: { autoMerge: v } });
+  const r = validateConfigPatch({ autoMerge: 'sometimes' }, cur()) as { ok: boolean; error?: string };
+  assert.equal(r.ok, false); assert.match(String(r.error), /autoMerge must be/);
+});

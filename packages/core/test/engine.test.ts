@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULTS, SlotPool, Store, runTask, type AgentId, type TandemrunConfig, type RunEvent } from '../src/index.ts';
-import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from './helpers.ts';
+import { PLAN, fake, makeEmptyRepo, makeRepo, slot, step, type Behavior, type Ctx } from './helpers.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 const cfg = (o: Partial<TandemrunConfig> = {}): TandemrunConfig => ({ ...DEFAULTS, stallMin: 1, ...o });
 const isPlan = (c: Ctx) => /Plan the work/.test(c.prompt);
@@ -303,4 +304,60 @@ test('engine: agents’ tool activity reaches the run as step_activity (and narr
   assert.deepEqual(says.filter((e) => !stepIds.has(e.id)).map((e) => e.id), [], 'no narration for head calls (it is raw JSON)');
   // persisted, so a page opened later (or `tandemrun show`) can replay it
   assert.ok(r.store.listEvents(report.id).some((e) => e.kind === 'step_activity'));
+});
+
+// ---- automatic merge into the project root
+const writerRig = () => rig({
+  claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE fine' },
+  agy: () => ({ writes: ['site.html', '<h1>hi</h1>'] }),
+});
+
+test('auto-merge: a brand-new (empty) project gets the finished files in its root by default', async () => {
+  const { repo, g } = makeEmptyRepo();
+  const r = writerRig();
+  const report = await runTask(cfg(), { task: 'make a site', repoDir: repo }, r.deps);
+  assert.ok(report.ok);
+  assert.deepEqual(report.merged, { into: 'main' });
+  assert.equal(readFileSync(join(repo, 'site.html'), 'utf8'), '<h1>hi</h1>');
+  assert.equal(r.store.getRun(report.id)!.status, 'merged');
+  assert.ok(r.events.some((e) => e.kind === 'merged'));
+  assert.equal(existsSync(report.worktree), false, 'no hidden worktree left to dig through');
+  assert.equal(g('status', '--porcelain').trim(), '');
+});
+
+test('auto-merge: an existing project is left alone by default (review first)', async () => {
+  const { repo } = makeRepo();
+  const r = writerRig();
+  const report = await runTask(cfg(), { task: 't', repoDir: repo }, r.deps);
+  assert.ok(report.ok); assert.equal(report.merged, undefined);
+  assert.equal(existsSync(join(repo, 'site.html')), false);
+  assert.equal(r.store.getRun(report.id)!.status, 'done');
+});
+
+test('auto-merge: "always" merges into an existing project; "never" keeps even a new project for review', async () => {
+  const a = makeRepo(); const ra = writerRig();
+  const always = await runTask(cfg({ autoMerge: 'always' }), { task: 't', repoDir: a.repo }, ra.deps);
+  assert.deepEqual(always.merged, { into: 'main' }); assert.ok(existsSync(join(a.repo, 'site.html')));
+  const b = makeEmptyRepo(); const rb = writerRig();
+  const never = await runTask(cfg({ autoMerge: 'never' }), { task: 't', repoDir: b.repo }, rb.deps);
+  assert.equal(never.merged, undefined); assert.equal(existsSync(join(b.repo, 'site.html')), false);
+});
+
+test('auto-merge: uncommitted changes in the project skip the merge with a reason, and the run is still kept for review', async () => {
+  const { repo } = makeRepo();
+  writeFileSync(join(repo, 'README.md'), 'my work in progress');
+  const r = writerRig();
+  const report = await runTask(cfg({ autoMerge: 'always' }), { task: 't', repoDir: repo }, r.deps);
+  assert.ok(report.ok); assert.equal(report.merged, undefined);
+  const skipped = r.events.find((e) => e.kind === 'merge_skipped') as Extract<RunEvent, { kind: 'merge_skipped' }>;
+  assert.match(skipped.reason, /uncommitted changes/);
+  assert.equal(readFileSync(join(repo, 'README.md'), 'utf8'), 'my work in progress');
+  assert.equal(existsSync(report.worktree), true);
+});
+
+test('auto-merge: a run that changed nothing, or failed, is never merged', async () => {
+  const { repo } = makeEmptyRepo();
+  const r = rig({ claude: (c) => isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write')]) } : { reply: 'APPROVE' }, agy: () => ({ reply: 'did nothing' }) });
+  const report = await runTask(cfg({ autoMerge: 'always' }), { task: 't', repoDir: repo }, r.deps);
+  assert.equal(report.merged, undefined);
 });

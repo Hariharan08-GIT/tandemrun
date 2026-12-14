@@ -2,6 +2,11 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [Unreleased]
+
+### Added
+- **Finished work lands in your project folder.** A brand-new (empty) project now gets the finished files in its root automatically, so there is nothing to dig for in hidden folders. Existing projects still wait for your review. New setting `autoMerge` (`never` | `new` | `always`, default `new`; Advanced page or `tandemrun config automerge always`) and a new `tandemrun merge <run-id>` command. If your project has uncommitted changes the automatic merge is skipped with a reason, and the run is kept for you.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

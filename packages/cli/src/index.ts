@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  loadRegistry, detectAll, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
+  loadRegistry, detectAll, mergeRun, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
   renderLaunchdPlist, renderSystemdUnit, serviceCommands, serviceFile, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
   PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
   type AgentId, type CalibrationProgress, type TandemrunConfig, type RunEvent, type Slot, type UiMode,
@@ -40,6 +40,7 @@ const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, A
   tandemrun pool [reset [slot]]   slot health: cooldowns, usage; reset clears them
   tandemrun runs                  recent runs
   tandemrun show <run-id>         steps and timeline of a run
+  tandemrun merge <run-id>        put a finished run's work into your project
   tandemrun ping [--all]          send a tiny test prompt to each agent (--all: every slot)
   tandemrun ui [cli|web]          show or switch the interface (can switch any time)
   tandemrun calibrate [--full] [--agent <id>]   measure each agent on small benchmark tasks (uses some quota)
@@ -47,7 +48,7 @@ const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, A
   tandemrun presets               list presets  |  tandemrun preset <fast|balanced|thorough>  apply one
   tandemrun config                show settings
   tandemrun config <key> <value>  set one. Keys:
-      head | research | build | review | autonomy | timeout | parallel | rounds | stall | calibration (on/off)
+      head | research | build | review | autonomy | automerge (never|new|always) | timeout | parallel | rounds | stall | calibration (on/off)
       model.<agent> | effort.<agent> | rules.global | rules.head | rules.<agent> | strength.<agent>
       (use "" to clear, e.g. tandemrun config model.claude "")
 
@@ -107,6 +108,8 @@ function render(e: RunEvent): void {
     case 'verify': console.log(`${e.ok ? c.ok('✔') : c.bad('✘')} tests ${e.ok ? 'passed' : 'FAILED'} ${c.dim('(' + e.cmd + ')')}`); break;
     case 'deciding': console.log(`${c.b('head')} is deciding what to do next…`); break;
     case 'decision': console.log(`${c.b('head')} → ${e.action}${e.by === 'kernel' ? c.dim(' (clean run)') : ''}: ${c.dim(e.reason.slice(0, 120))}`); break;
+    case 'merged': console.log(`${c.ok('✔')} merged into your project (${e.into})`); break;
+    case 'merge_skipped': console.log(c.dim(`  not merged automatically: ${e.reason}`)); break;
     case 'run_finished': break;
   }
 }
@@ -134,11 +137,14 @@ async function cmdRun(task: string, repo: string, test?: string) {
   const report = await runTask(rs.cfg, { task, repoDir: st.root!, testCmd: rs.testCmd, setupCmd: rs.setupCmd }, { slots, store, adapters: reg.adapters, onEvent: render, approve: confirm });
   console.log(`\n${report.ok ? c.ok('RESULT: ready for your review') : c.bad('RESULT: needs attention')}  ${c.dim(report.reason)}`);
   for (const s of report.steps) console.log(`  ${s.status === 'done' ? c.ok('✔') : c.bad('✘')} ${s.id.padEnd(4)} ${(s.slot ?? s.agent).padEnd(8)} ${s.mode === 'write' ? 'write' : 'read '} ${c.dim(s.summary.split('\n')[0]!.slice(0, 80))}`);
-  if (!report.cancelled) {
+  if (report.merged) {
+    console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
+    console.log(`  ${c.ok('merged')} into ${report.merged.into}: the files are in ${c.b(st.root!)}`);
+  } else if (!report.cancelled) {
     console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
     console.log(`  branch:        ${report.branch}   (one commit per write step)`);
     console.log(`  review it:     git diff ${report.base.slice(0, 8)} ${report.branch}`);
-    console.log(`  merge it:      git merge ${report.branch}`);
+    console.log(`  merge it:      tandemrun merge ${report.id}`);
   }
   console.log(`  details:       tandemrun show ${report.id}`);
   store.close();
@@ -152,6 +158,22 @@ function cmdRuns() {
   for (const r of runs) {
     const icon = r.status === 'done' ? c.ok('✔') : r.status === 'running' ? '…' : c.bad('✘');
     console.log(`${icon} ${r.id}  ${r.status.padEnd(11)} ${c.dim(new Date(r.startedAt).toLocaleString())}  ${r.task.slice(0, 60)}`);
+  }
+  store.close();
+}
+
+function cmdMerge(idArg?: string) {
+  const store = new Store();
+  const run = store.getRun(idArg ?? '');
+  if (!run) { console.error(c.bad('run not found (see: tandemrun runs)')); process.exit(2); }
+  if (run.status === 'merged') { console.log('Already merged.'); store.close(); return; }
+  if (!['done', 'failed', 'cancelled', 'interrupted'].includes(run.status)) { console.error(c.bad(`This run is ${run.status}; wait until it has finished.`)); process.exit(2); }
+  try {
+    const { into } = mergeRun(run);
+    store.setRunStatus(run.id, 'merged');
+    console.log(`${c.ok('✔')} merged into ${c.b(into)}: the files are in ${c.b(run.repo)}`);
+  } catch (e) {
+    console.error(c.bad((e as Error).message)); store.close(); process.exit(1);
   }
   store.close();
 }
@@ -283,6 +305,7 @@ function configPatch(key: string, value: string): Record<string, unknown> {
     case 'head': return { head: value };
     case 'research': case 'build': case 'review': return { roles: { [k]: value } };
     case 'autonomy': return { autonomy: value };
+    case 'automerge': return { autoMerge: value };
     case 'timeout': return { stageTimeoutMin: n };
     case 'parallel': return { maxParallel: n };
     case 'rounds': return { maxRounds: n };
@@ -502,6 +525,7 @@ async function main() {
     case 'pool': return cmdPool(a, b);
     case 'runs': return cmdRuns();
     case 'show': return cmdShow(a);
+    case 'merge': return cmdMerge(a);
     case 'ping': return cmdPing(!!values.all);
     case 'ui': {
       if (!a) { console.log(`interface: ${c.b(loadConfig().ui)}   (switch: tandemrun ui cli | tandemrun ui web)`); return; }

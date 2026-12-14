@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from 'node:path';
 import {
   PRESETS, SKILLS, BENCHMARKS, detectAll, initRepo, loadConfig, loadRegistry, matchingPreset, pluginDir, pingAgents, presetPatch,
-  removeWorktree, repoStatus, resolveRunSettings, runCalibration, runDoctor, runTask, setConfig, SlotPool, Store, validateConfigPatch, withAgents,
+  MergeError, mergeRun, removeWorktree, repoStatus, resolveRunSettings, runCalibration, runDoctor, runTask, setConfig, SlotPool, Store, validateConfigPatch, withAgents,
   type AgentId, type CalibrationProgress, type EngineDeps, type Plan, type Registry, type RunEvent, type Slot,
 } from '@tandemrun/core';
 
@@ -289,17 +289,11 @@ export async function startDaemon(o: DaemonOptions = {}) {
       }
       if (!['done', 'failed', 'cancelled', 'interrupted'].includes(run.status)) throw new HttpError(409, 'not_finished', 'The run is still in progress.');
       if (action === 'merge') {
-        const st = repoStatus(run.repo);
-        if (st.dirty) throw new HttpError(409, 'dirty', 'Your project has uncommitted changes. Commit or stash them, then merge.');
-        if (!st.branch || st.branch === 'HEAD') throw new HttpError(409, 'detached', 'Your project is not on a branch.');
-        try { git(run.repo, '-c', 'user.name=Tandemrun', '-c', 'user.email=tandemrun@localhost', 'merge', '--no-ff', '-m', `Merge Tandemrun run ${run.id}: ${run.task.slice(0, 60)}`, run.branch); }
-        catch (e: any) {
-          try { git(run.repo, 'merge', '--abort'); } catch { /* nothing to abort */ }
-          throw new HttpError(409, 'conflict', 'The changes conflict with your current code, so nothing was merged. The branch is kept: ' + run.branch);
-        }
-        try { removeWorktree({ path: run.worktree, branch: run.branch, repo: run.repo, base: run.base ?? '' }, false); git(run.repo, 'branch', '-d', run.branch); } catch { /* cleanup is best effort */ }
+        let into: string;
+        try { ({ into } = mergeRun(run)); }
+        catch (e) { if (e instanceof MergeError) throw new HttpError(409, e.code, e.message); throw e; }
         store.setRunStatus(run.id, 'merged');
-        return send(res, 200, { ok: true, into: st.branch });
+        return send(res, 200, { ok: true, into });
       }
       // discard
       try { removeWorktree({ path: run.worktree, branch: run.branch, repo: run.repo, base: run.base ?? '' }, true); } catch { try { git(run.repo, 'branch', '-D', run.branch); } catch { /* already gone */ } }

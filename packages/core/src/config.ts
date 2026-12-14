@@ -6,6 +6,8 @@ import { MODEL_RE } from './safe.ts';
 
 export type UiMode = 'cli' | 'web';
 export type Autonomy = 'unattended' | 'approve';
+/** When finished work goes into the user's project by itself: never, only for brand-new (empty) projects, or always. */
+export type AutoMerge = 'never' | 'new' | 'always';
 
 export interface AgentSettings {
   /** Model name or alias passed to the agent's CLI. Empty = the CLI's own default. */
@@ -38,6 +40,8 @@ export interface TandemrunConfig {
   roles: { research: AgentId; build: AgentId; review: AgentId };
   /** unattended = run without asking (always inside worktree + sandbox). approve = ask first. */
   autonomy: Autonomy;
+  /** When a successful run is merged into the project without asking. Default: only for brand-new projects. */
+  autoMerge: AutoMerge;
   /** Hard per-step wall-clock limit, minutes. */
   stageTimeoutMin: number;
   /** Kill an agent that produces no output for this many minutes. */
@@ -62,6 +66,7 @@ export const DEFAULTS: TandemrunConfig = {
   head: 'claude',
   roles: { research: 'codex', build: 'agy', review: 'claude' },
   autonomy: 'unattended',
+  autoMerge: 'new',
   stageTimeoutMin: 15,
   stallMin: 5,
   maxParallel: 3,
@@ -148,6 +153,7 @@ export function validateConfigPatch(raw: unknown, current: TandemrunConfig, know
         case 'ui': if (r.ui !== 'cli' && r.ui !== 'web') throw new Error('ui must be "cli" or "web"'); out.ui = r.ui; break;
         case 'head': if (!known.ids.includes(r.head as string)) throw new Error('unknown head agent'); out.head = r.head as AgentId; break;
         case 'autonomy': if (r.autonomy !== 'unattended' && r.autonomy !== 'approve') throw new Error('autonomy must be "unattended" or "approve"'); out.autonomy = r.autonomy; break;
+        case 'autoMerge': if (r.autoMerge !== 'never' && r.autoMerge !== 'new' && r.autoMerge !== 'always') throw new Error('autoMerge must be "never", "new" or "always"'); out.autoMerge = r.autoMerge; break;
         case 'roles': {
           const ro = r.roles as Record<string, unknown>;
           const next = { ...current.roles };

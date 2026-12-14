@@ -1,6 +1,6 @@
 # Getting started
 
-Tandemrun runs a team of coding agents (Claude Code, Codex, AGY, or your own) on a task you describe in plain words. A *head* agent plans the work, the others do their parts in a separate git branch, Tandemrun runs your tests, and you get a finished branch to review and merge. Nothing touches your files until you press **Merge**.
+Tandemrun runs a team of coding agents (Claude Code, Codex, AGY, or your own) on a task you describe in plain words. A *head* agent plans the work, the others do their parts in a separate git branch, Tandemrun runs your tests, and you get a finished branch to review and merge. Nothing touches your files until you press **Merge** (in a brand-new, empty project the finished files are merged for you, so they just appear in your folder).
 
 ## What you need
 

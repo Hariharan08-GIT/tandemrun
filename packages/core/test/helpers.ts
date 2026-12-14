@@ -51,3 +51,12 @@ export function makeRepo(): { repo: string; g: (...a: string[]) => string } {
 
 export const PLAN = (steps: object[]) => JSON.stringify({ note: 'n', steps });
 export const step = (id: string, agent: string, mode: string, needs: string[] = [], goal = `do ${id}`) => ({ id, agent, mode, goal, needs });
+
+/** A brand-new project: a git repo whose only commit has no files (what "Set it up for me" creates in an empty folder). */
+export function makeEmptyRepo(): { repo: string; g: (...a: string[]) => string } {
+  const repo = mkdtempSync(join(tmpdir(), 'tandemrun-new-'));
+  const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' });
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  g('commit', '-q', '--allow-empty', '-m', 'Initial commit');
+  return { repo, g };
+}

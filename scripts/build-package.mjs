@@ -35,7 +35,7 @@ const next = join(root, 'packages', 'web', '.next');
 if (!existsSync(join(next, 'BUILD_ID'))) { console.error('packages/web/.next is missing, run without --skip-web'); process.exit(1); }
 const web = join(out, 'web');
 mkdirSync(web, { recursive: true });
-cpSync(next, join(web, '.next'), { recursive: true, filter: (p) => !p.includes(`${join('.next', 'cache')}`) && !p.endsWith('.next/dev') });
+cpSync(next, join(web, '.next'), { recursive: true, filter: (p) => !p.includes(`${join('.next', 'cache')}`) && !p.includes('route-cache') && !p.endsWith('.next/dev') });
 if (existsSync(join(root, 'packages', 'web', 'public'))) cpSync(join(root, 'packages', 'web', 'public'), join(web, 'public'), { recursive: true });
 // Next records the build machine's absolute paths; they are not needed to run, so do not ship them.
 for (const f of ['required-server-files.json', 'required-server-files.js']) {
@@ -47,7 +47,7 @@ writeFileSync(join(web, 'next.config.mjs'), "export default { reactStrictMode: t
 
 // 3. package.json for the published package.
 const pkg = {
-  name: 'musterd',
+  name: '@musterd/cli',
   version: rootPkg.version,
   description: 'Musterd: one prompt, a team of coding agents. A head agent plans, assigns and checks work across Claude Code, Codex and AGY.',
   type: 'module',

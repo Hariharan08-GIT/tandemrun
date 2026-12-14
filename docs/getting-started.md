@@ -12,7 +12,7 @@ Musterd runs a team of coding agents (Claude Code, Codex, AGY, or your own) on a
 ## Install
 
 ```bash
-npm install -g musterd
+npm install -g @musterd/cli
 ```
 
 That installs the `musterd` command. To run from source instead (for contributing): `git clone https://github.com/radheshpai87/musterd.git`, then `npm install && npm link` inside it. `npm run musterd -- <command>` also works without linking.

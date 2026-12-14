@@ -42,7 +42,7 @@ It does not replace your agents. It coordinates the ones you already use, and me
 You need **Node 24+**, **git**, and at least one coding-agent CLI that is already signed in ([Claude Code](https://claude.com/claude-code), Codex, AGY, or [your own](docs/agents.md)).
 
 ```bash
-npm install -g musterd     # installs the `musterd` command
+npm install -g @musterd/cli     # installs the `musterd` command
 
 musterd doctor            # checks your setup and tells you exactly how to fix anything
 musterd ping              # one tiny message to each agent: proves it is signed in and answering

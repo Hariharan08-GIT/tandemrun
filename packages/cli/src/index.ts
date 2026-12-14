@@ -196,7 +196,7 @@ const up = async (url: string) => { try { return (await fetch(url, { signal: Abo
 
 async function cmdWeb(open: boolean) {
   const webDir = findWebDir();
-  if (!webDir) { console.error(c.bad('The web interface is missing from this install. Reinstall Musterd (npm install -g musterd).')); process.exit(1); }
+  if (!webDir) { console.error(c.bad('The web interface is missing from this install. Reinstall Musterd (npm install -g @musterd/cli).')); process.exit(1); }
   const packaged = !existsSync(join(webDir, 'app')); // an installed package ships the prebuilt UI, not its sources
   const url = `http://localhost:${WEB_PORT}`;
   const alreadyApi = await up(`http://127.0.0.1:${API_PORT}/api/health`);

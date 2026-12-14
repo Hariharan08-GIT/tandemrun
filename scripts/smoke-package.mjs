@@ -1,5 +1,5 @@
 // Packs build/package, installs the tarball into an empty directory (exactly what
-// `npm install -g musterd` does) and checks that the installed command works.
+// `npm install -g @musterd/cli` does) and checks that the installed command works.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';

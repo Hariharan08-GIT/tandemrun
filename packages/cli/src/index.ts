@@ -99,6 +99,8 @@ function render(e: RunEvent): void {
     case 'step_waiting': console.log(c.dim(`  ${e.id}: waiting for a free ${e.agent} slot…`)); break;
     case 'step_started': console.log(`▶ ${e.id} → ${e.slot}${e.mode === 'write' ? c.dim(' (editing in worktree)') : ''}`); break;
     case 'step_failover': console.log(c.dim(`  ${e.id}: ${e.from} ${e.reason}, trying the next account…`)); break;
+    case 'step_activity': console.log(c.dim(`    · ${e.id} ${e.agent}: ${e.label}`)); break;
+    case 'step_say': break; // narration is for the browser view; the terminal shows actions
     case 'step_heartbeat': console.log(c.dim(`  … ${e.id} (${e.agent}) working ${e.elapsedSec}s${e.idleSec > 60 ? `, quiet for ${e.idleSec}s` : ''}`)); break;
     case 'step_finished':
       console.log(`${e.ok ? c.ok('✔') : c.bad('✘')} ${e.id} ${e.status} (${fmtS(e.durationMs)})${e.ok ? '' : c.dim('  ' + e.summary.split('\n')[0]!.slice(0, 100))}`); break;
@@ -163,9 +165,9 @@ function cmdShow(idArg?: string) {
   console.log(c.dim('\ntimeline:'));
   const t0 = run.startedAt;
   for (const e of store.listEvents(run.id)) {
-    if (e.kind === 'step_heartbeat') continue;
+    if (e.kind === 'step_heartbeat' || e.kind === 'step_say') continue;
     const d = e.data;
-    console.log(c.dim(`  +${((e.t - t0) / 1000).toFixed(1).padStart(6)}s `) + e.kind + c.dim(d.id ? ' ' + d.id : d.action ? ' ' + d.action : ''));
+    console.log(c.dim(`  +${((e.t - t0) / 1000).toFixed(1).padStart(6)}s `) + e.kind + c.dim(d.id ? ' ' + d.id : d.action ? ' ' + d.action : '') + (d.label ? c.dim(': ' + d.label) : ''));
   }
   store.close();
 }

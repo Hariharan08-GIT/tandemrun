@@ -157,6 +157,20 @@ export default function RunPage() {
   );
 }
 
+const ACT_ICON: Record<string, string> = { read: '📄', search: '🔎', edit: '✏️', run: '⚙️', web: '🌐', think: '💭', other: '•' };
+
+/** The one line that says what this agent is doing right now, plus its latest words. */
+function Now({ s }: { s: StepView }) {
+  const a = s.activity[s.activity.length - 1];
+  if (!a && !s.say) return <div className="now faint">Getting started…</div>;
+  return (
+    <div className="now">
+      {a && <div className="doing"><span className="ic">{ACT_ICON[a.act] ?? '•'}</span><span className="lbl">{a.label}</span></div>}
+      {s.say && <div className="say">“{s.say.length > 220 ? '…' + s.say.slice(-219) : s.say}”</div>}
+    </div>
+  );
+}
+
 function StepCard({ s }: { s: StepView }) {
   const icon = s.status === 'done' ? <span className="plus">✓</span> : s.status === 'failed' ? <span className="minus">✕</span> : s.status === 'running' ? <Spinner /> : s.status === 'skipped' ? <span className="faint">–</span> : <span className="faint">○</span>;
   return (
@@ -170,7 +184,14 @@ function StepCard({ s }: { s: StepView }) {
         {s.mode === 'write' && s.status === 'done' && s.changed === false && <span className="pill warn" title="The agent said it was done but no file changed">changed no files</span>}
         {s.status === 'running' && (s.idleSec ?? 0) > 60 && <span style={{ color: 'var(--warn)' }}>quiet for {s.idleSec}s</span>}
       </div>
+      {s.status === 'running' && <Now s={s} />}
       {s.summary && s.status !== 'pending' && <div className="sum">{s.summary.replace(/\s+/g, ' ').slice(0, 220)}</div>}
+      {s.activity.length > 0 && (
+        <details className="acts">
+          <summary>{s.status === 'running' ? 'Live activity' : 'What it did'} ({s.activity.length})</summary>
+          <ol>{[...s.activity].reverse().map((a, i) => <li key={i}><span className="ic">{ACT_ICON[a.act] ?? '•'}</span><span>{a.label}</span></li>)}</ol>
+        </details>
+      )}
     </div>
   );
 }

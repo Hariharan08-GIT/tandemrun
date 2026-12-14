@@ -88,6 +88,16 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .09em; color: v
 .step.done { border-color: rgba(111,209,155,.28); } .step.failed { border-color: rgba(255,114,114,.5); }
 .step.skipped { opacity: .55; }
 .step .goal { color: var(--text); } .step .sum { color: var(--muted); font-size: 13px; max-height: 4.2em; overflow: hidden; }
+.step, .lane { min-width: 0; }
+.step .now { min-width: 0; display: grid; gap: 4px; padding: 7px 9px; border-radius: 8px; background: rgba(255,143,69,.07); border: 1px solid rgba(255,143,69,.18); }
+.step .now .doing { min-width: 0; display: flex; gap: 7px; align-items: baseline; color: var(--text); font-size: 13px; }
+.step .now .doing .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .now .say { color: var(--muted); font-size: 12.5px; font-style: italic; max-height: 4.2em; overflow: hidden; }
+.step .acts { font-size: 12.5px; color: var(--muted); }
+.step .acts summary { cursor: pointer; color: var(--faint); }
+.step .acts ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; max-height: 190px; overflow: auto; }
+.step .acts li { min-width: 0; overflow-wrap: anywhere; display: flex; gap: 7px; align-items: baseline; }
+.step .ic { width: 1.4em; text-align: center; flex: none; }
 .step .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--faint); font-size: 12px; }
 .tag { font-family: var(--mono); font-size: 11px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line2); color: var(--muted); }
 .tag.write { color: var(--warn); border-color: rgba(242,193,78,.35); }

@@ -100,3 +100,26 @@ test('derive: a write step that finished but changed nothing is marked changed=f
   assert.equal(derive([{ kind: 'plan', source: 'head', steps: [{ id: 's1', agent: 'agy', mode: 'write', goal: 'b', needs: [] }] },
     { kind: 'step_finished', id: 's1', agent: 'agy', ok: true, status: 'done', summary: '', durationMs: 1 }]).steps[0]!.changed, undefined);
 });
+
+test('derive: activity and narration attach to their step; the status line says what the agent is doing', () => {
+  const evs: RunEvt[] = [plan, { kind: 'step_started', id: 's1', agent: 'codex', slot: 'codex:1', mode: 'read', t: 1 },
+    { kind: 'step_activity', id: 's1', agent: 'codex', act: 'read', label: 'Reading src/a.ts', t: 2 },
+    { kind: 'step_activity', id: 's1', agent: 'codex', act: 'run', label: 'Running npm test', t: 3 },
+    { kind: 'step_say', id: 's1', agent: 'codex', text: 'Checking the tests', t: 4 }];
+  const st = derive(evs);
+  const s1 = st.steps.find((s) => s.id === 's1')!;
+  assert.deepEqual(s1.activity.map((a) => a.label), ['Reading src/a.ts', 'Running npm test']);
+  assert.equal(s1.say, 'Checking the tests');
+  assert.equal(statusLine(st), 'Codex is looking into it (running npm test)');
+  assert.equal(st.steps.find((s) => s.id === 's2')!.activity.length, 0);
+});
+
+test('derive: head activity (not a plan step) shows while planning and is cleared by the plan; activity is capped', () => {
+  const planning: RunEvt[] = [{ kind: 'planning', head: 'claude' }, { kind: 'step_activity', id: 'plan', agent: 'claude', act: 'read', label: 'Reading README.md' }];
+  assert.equal(statusLine(derive(planning)), 'Claude is planning the work… (reading readme.md)');
+  assert.equal(derive([...planning, plan]).headNow, undefined);
+  const many: RunEvt[] = [plan, ...Array.from({ length: 100 }, (_, i) => ({ kind: 'step_activity', id: 's1', agent: 'codex', act: 'read', label: `f${i}` }) as RunEvt)];
+  const s1 = derive(many).steps.find((s) => s.id === 's1')!;
+  assert.equal(s1.activity.length, 60);
+  assert.equal(s1.activity[59]!.label, 'f99');
+});

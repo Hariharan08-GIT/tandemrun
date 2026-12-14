@@ -10,7 +10,12 @@ export interface StepView {
   status: StepStatus; slot?: string; summary: string; durationMs?: number; startedAt?: number; idleSec?: number; round: number;
   /** Write steps: false = the agent reported success but no file changed. */
   changed?: boolean;
+  /** What the agent did (tool calls), oldest first; the last ~60 are kept. */
+  activity: ActivityItem[];
+  /** The agent's latest narration (clipped). */
+  say?: string;
 }
+export interface ActivityItem { t: number; act: string; label: string }
 export interface RunState {
   phase: 'starting' | 'setup' | 'planning' | 'awaiting_approval' | 'running' | 'verifying' | 'deciding' | 'finished';
   head?: AgentId;
@@ -23,6 +28,8 @@ export interface RunState {
   finished?: { ok: boolean; reason: string; cancelled: boolean };
   waiting: string[];
   failovers: number;
+  /** What the head is doing while it plans or decides (it is not a plan step). */
+  headNow?: { agent: AgentId; label: string };
 }
 
 export const AGENT_LABEL: Record<string, string> = { claude: 'Claude', codex: 'Codex', agy: 'AGY' };
@@ -48,6 +55,7 @@ export function derive(events: RunEvt[], labels?: Labels): RunState {
       case 'setup': st.setup = { ok: e.ok, cmd: e.cmd }; log(e, e.ok ? 'Dependencies installed' : 'Dependency install failed (continuing)', e.ok ? 'good' : 'bad'); st.phase = 'planning'; break;
       case 'planning': st.phase = 'planning'; st.head = e.head; log(e, `${agentLabel(e.head, labels)} is planning the work`); break;
       case 'plan':
+        st.headNow = undefined;
         st.planNote = e.note; st.planSource = e.source;
         for (const s of e.steps ?? []) addStep(s, 0);
         st.phase = 'running';
@@ -64,6 +72,13 @@ export function derive(events: RunEvt[], labels?: Labels): RunState {
         break;
       }
       case 'step_failover': st.failovers++; log(e, `${e.id}: ${e.from} ${e.reason}; switching account`, 'bad'); break;
+      case 'step_activity': {
+        const s = byId.get(e.id);
+        if (s) { s.activity.push({ t: e.t ?? 0, act: e.act, label: e.label }); if (s.activity.length > 60) s.activity.shift(); }
+        else st.headNow = { agent: e.agent, label: e.label };
+        break;
+      }
+      case 'step_say': { const s = byId.get(e.id); if (s) s.say = e.text; break; }
       case 'step_heartbeat': { const s = byId.get(e.id); if (s) s.idleSec = e.idleSec; break; }
       case 'step_finished': {
         const s = byId.get(e.id);
@@ -74,6 +89,7 @@ export function derive(events: RunEvt[], labels?: Labels): RunState {
       case 'verify': st.verify = { ok: e.ok, cmd: e.cmd, output: e.output }; st.phase = 'running'; log(e, e.ok ? 'Tests passed' : 'Tests failed', e.ok ? 'good' : 'bad'); break;
       case 'deciding': st.phase = 'deciding'; round = (e.round ?? 0) + 1; log(e, 'Deciding what to do next'); break;
       case 'decision':
+        st.headNow = undefined;
         log(e, e.action === 'done' ? 'Finished: everything checks out' : e.action === 'add_steps' ? `Adding follow-up steps: ${e.reason}` : `Giving up: ${e.reason}`, e.action === 'done' ? 'good' : e.action === 'add_steps' ? 'info' : 'bad');
         break;
       case 'run_finished': st.phase = 'finished'; st.finished = { ok: e.ok, reason: e.reason, cancelled: st.finished?.cancelled ?? false }; break;
@@ -87,7 +103,7 @@ export function derive(events: RunEvt[], labels?: Labels): RunState {
 
   function addStep(s: { id: string; agent: AgentId; mode: 'read' | 'write'; goal: string; needs?: string[] }, r: number) {
     if (byId.has(s.id)) return;
-    const v: StepView = { id: s.id, agent: s.agent, mode: s.mode, goal: s.goal, needs: s.needs ?? [], status: 'pending', summary: '', round: r };
+    const v: StepView = { id: s.id, agent: s.agent, mode: s.mode, goal: s.goal, needs: s.needs ?? [], status: 'pending', summary: '', round: r, activity: [] };
     byId.set(s.id, v); st.steps.push(v);
   }
 }
@@ -100,14 +116,14 @@ export function statusLine(st: RunState, labels?: Labels): string {
   switch (st.phase) {
     case 'starting': return 'Getting things ready…';
     case 'setup': return 'Installing dependencies…';
-    case 'planning': return st.setup && !st.steps.length && !st.head ? 'Installing dependencies…' : `${head} is planning the work…`;
+    case 'planning': return st.setup && !st.steps.length && !st.head ? 'Installing dependencies…' : `${head} is planning the work…${st.headNow ? ` (${st.headNow.label.toLowerCase()})` : ''}`;
     case 'awaiting_approval': return 'The plan is ready. Waiting for your OK.';
-    case 'deciding': return `${head} is deciding what to do next…`;
+    case 'deciding': return `${head} is deciding what to do next…${st.headNow ? ` (${st.headNow.label.toLowerCase()})` : ''}`;
     case 'finished': return st.finished?.cancelled ? 'Stopped.' : st.finished?.ok ? 'All done — ready for your review.' : 'Finished, but this needs your attention.';
     default: {
       const running = st.steps.filter((s) => s.status === 'running');
       if (!running.length) return st.verify === undefined && st.steps.some((s) => s.mode === 'write' && s.status === 'done') ? 'Checking the work…' : 'Working…';
-      return running.map((s) => `${agentLabel(s.agent, labels)} is ${s.mode === 'write' ? 'writing code' : 'looking into it'}`).join(' · ');
+      return running.map((s) => { const now = s.activity[s.activity.length - 1]; return `${agentLabel(s.agent, labels)} is ${s.mode === 'write' ? 'writing code' : 'looking into it'}${now ? ` (${now.label.charAt(0).toLowerCase()}${now.label.slice(1)})` : ''}`; }).join(' · ');
     }
   }
 }

@@ -2,7 +2,7 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-14
 
 ### Added
 - **See what each agent is doing.** Every step now shows a live "now" line ("Reading src/app.ts", "Running npm test", "Editing math.js") plus a timeline that stays after the step finishes, and the top status line says what each agent is doing. Works for Claude Code, Codex and AGY; `tandemrun run` prints the same lines. Repeats are dropped and each attempt is capped, so a chatty agent cannot flood the run history.
@@ -29,4 +29,5 @@ First public release.
 - A slot runs one job at a time.
 - Calibration is a small sample, not a verdict; UI-design quality is not scored.
 
+[0.2.0]: https://github.com/radheshpai87/tandemrun/releases/tag/v0.2.0
 [0.1.0]: https://github.com/radheshpai87/tandemrun/releases/tag/v0.1.0

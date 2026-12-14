@@ -4,6 +4,9 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Changed
+- **A new look.** The whole interface is redesigned: quiet near-black surfaces, one warm accent that only ever means "something is alive right now", a serif display face with Geist for text (self-hosted, no network needed), and a run page built around a vertical rail of steps with a strip showing what each agent is doing. Step summaries are cleaned up (no raw markdown or internal paths), long text clamps instead of stretching the page, and every screen passes an automated accessibility audit (axe, WCAG A/AA) with no violations. Fixed: wide content no longer makes the page scroll sideways on phones; form fields on Advanced are now properly labelled.
+
 ### Added
 - **Finished work lands in your project folder.** A brand-new (empty) project now gets the finished files in its root automatically, so there is nothing to dig for in hidden folders. Existing projects still wait for your review. New setting `autoMerge` (`never` | `new` | `always`, default `new`; Advanced page or `tandemrun config automerge always`) and a new `tandemrun merge <run-id>` command. If your project has uncommitted changes the automatic merge is skipped with a reason, and the run is kept for you.
 

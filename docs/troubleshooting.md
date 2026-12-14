@@ -7,7 +7,7 @@ Start with **`tandemrun doctor`** (or Advanced → Health check). It names the p
 - Custom agent: `tandemrun agent check <id>`. A file with an error is listed under *Custom agents* with the reason.
 
 ## An agent is installed but "needs login" / fails the test
-Sign in once by running the agent by hand in a terminal. Then **Test my agents** (Home onboarding or Advanced → Health) or `tandemrun ping --all`. If an account was marked logged-out, clear it with `tandemrun pool reset <slot>` or *Retry now* in Advanced → Accounts.
+Sign in once by running the agent by hand in a terminal. Then **Test My Agents** (Home onboarding or Advanced → Health) or `tandemrun ping --all`. If an account was marked logged-out, clear it with `tandemrun pool reset <slot>` or *Retry now* in Advanced → Accounts.
 
 ## "Out of quota" / an account is cooling down
 Tandemrun switches to another account of the same agent automatically. If every account is cooling, the step fails with the time it will be back. Wait, or press *Retry now*.

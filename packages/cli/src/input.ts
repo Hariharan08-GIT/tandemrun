@@ -75,7 +75,7 @@ const MAX_LIST = 8;
 export function readLine(o: PromptOpts): Promise<string | null> {
   return new Promise((resolve) => {
     enterRaw(); out.write('\n');
-    let buf = ''; let cur = 0; let hist = -1; let draft = ''; let sel = 0; let items: Item[] = []; let drawn = false; let dismissed = '';
+    let buf = ''; let cur = 0; let hist = -1; let draft = ''; let sel = 0; let items: Item[] = []; let drawn = false; let dismissed = ''; let rowAt = 0; let frameH = 0;
     const shell = () => buf.startsWith('!');
 
     const render = (final = false) => {
@@ -85,32 +85,40 @@ export function readLine(o: PromptOpts): Promise<string | null> {
       if (sel >= items.length) sel = Math.max(0, items.length - 1);
       const ctx = clip(o.ctx(), W - 8); const hint = clip(o.hint(), Math.max(10, W - 12));
       const top = tone('╭─ ') + ctx + ' ' + tone('─'.repeat(Math.max(0, W - 5 - vlen(ctx))) + '╮');
+      // The text wraps onto further rows inside the box instead of scrolling sideways.
       const vw = Math.max(8, W - 6);
-      const start = buf.length >= vw ? Math.min(Math.max(0, cur - vw + 2), buf.length - vw + 1) : 0;
-      const shown = buf.slice(start, start + vw);
-      const body = buf ? (shell() ? c.accent('') + shown : shown) : c.dim(clip(o.placeholder ?? '', vw));
-      const prefix = tone(shell() ? '$ ' : '› ');
-      const row = tone('│') + ' ' + prefix + body + ' '.repeat(Math.max(0, vw - vlen(buf ? shown : clip(o.placeholder ?? '', vw)))) + ' ' + tone('│');
+      const nRows = Math.floor(buf.length / vw) + 1; const curAbs = Math.floor(cur / vw);
+      const maxRows = Math.max(1, Math.min(8, (process.stdout.rows ?? 24) - 8));
+      const first = Math.max(0, Math.min(curAbs - (maxRows - 1), nRows - maxRows));
+      const rowsOut: string[] = [];
+      for (let r = first; r < Math.min(nRows, first + maxRows); r++) {
+        const seg = buf.slice(r * vw, (r + 1) * vw);
+        const body = buf ? seg : c.dim(clip(o.placeholder ?? '', vw));
+        const prefix = r === 0 ? tone(shell() ? '$ ' : '› ') : '  ';
+        rowsOut.push(tone('│') + ' ' + prefix + body + ' '.repeat(Math.max(0, vw - vlen(buf ? seg : clip(o.placeholder ?? '', vw)))) + ' ' + tone('│'));
+      }
       const bottom = tone('╰') + c.dim('─'.repeat(Math.max(0, W - 5 - vlen(hint)))) + ' ' + hint + ' ' + tone('─╯');
-      const lines = [top, row, bottom];
+      const lines = [top, ...rowsOut, bottom];
       if (items.length) {
-        const first = Math.min(Math.max(0, sel - Math.floor(MAX_LIST / 2)), Math.max(0, items.length - MAX_LIST));
+        const first2 = Math.min(Math.max(0, sel - Math.floor(MAX_LIST / 2)), Math.max(0, items.length - MAX_LIST));
         const wide = Math.min(22, Math.max(...items.map((i) => vlen(i.label))) + 2);
-        for (let k = first; k < Math.min(items.length, first + MAX_LIST); k++) {
+        for (let k = first2; k < Math.min(items.length, first2 + MAX_LIST); k++) {
           const it = items[k]!; const label = it.label + ' '.repeat(Math.max(0, wide - vlen(it.label)));
           lines.push(k === sel ? `  ${tone('▸')} ${c.b(tone(label))} ${it.hint ?? ''}` : `    ${label} ${c.dim(it.hint ?? '')}`);
         }
         if (items.length > MAX_LIST) lines.push(c.dim(`    ${items.length} matches · ↑↓ to see more`));
       }
-      const col = 5 + (cur - start);
-      // Line wrap is off while the box is drawn: a window resize can then never re-flow it and leave stray pieces behind.
-      out.write('\x1b[?7l' + (drawn ? '\x1b[1A\r' : '') + '\x1b[J' + lines.map((l) => clip(l, W + 1)).join('\n') + `\x1b[${lines.length - 2}A\x1b[${col}G` + '\x1b[?7h');
+      const col = 5 + (cur % vw); const curRow = 1 + (curAbs - first);   // row of the cursor inside the frame
+      const up = lines.length - 1 - curRow;
+      // Line wrap is off while the box is drawn, so it can never re-flow and leave stray pieces behind.
+      out.write('\x1b[?7l' + (drawn ? (rowAt > 0 ? `\x1b[${rowAt}A` : '') + '\r' : '') + '\x1b[J' + lines.map((l) => clip(l, W + 1)).join('\n') + (up > 0 ? `\x1b[${up}A` : '') + `\x1b[${col}G` + '\x1b[?7h');
+      rowAt = curRow; frameH = lines.length;
       drawn = true;
     };
 
     const finish = (value: string | null) => {
-      process.stdin.off('data', onData); out.off('resize', onResize);
-      if (value !== '\x03' || true) { render(true); out.write('\x1b[1B\r\n'); }
+      process.stdin.off('data', onData); out.off('resize', onResize); clearTimeout(rt);
+      render(true); const down = frameH - 1 - rowAt; out.write((down > 0 ? `\x1b[${down}B` : '') + '\r\n');
       leaveRaw(); resolve(value);
     };
     const changed = () => { hist = -1; sel = 0; dismissed = ''; };
@@ -132,7 +140,7 @@ export function readLine(o: PromptOpts): Promise<string | null> {
         case 'ctrl-u': buf = buf.slice(cur); cur = 0; changed(); return false;
         case 'ctrl-k': buf = buf.slice(0, cur); changed(); return false;
         case 'ctrl-w': { const i = wordLeft(buf, cur); buf = buf.slice(0, i) + buf.slice(cur); cur = i; changed(); return false; }
-        case 'ctrl-l': out.write('\x1b[2J\x1b[H'); drawn = false; return false;
+        case 'ctrl-l': out.write('\x1b[2J\x1b[H'); drawn = false; rowAt = 0; return false;
         case 'escape': if (items.length) dismissed = buf; else if (buf) { buf = ''; cur = 0; changed(); } return false;
         case 'ctrl-c': if (buf) { buf = ''; cur = 0; changed(); return false; } finish('\x03'); return true;
         case 'up':
@@ -161,7 +169,8 @@ export function readLine(o: PromptOpts): Promise<string | null> {
       }
     };
     const onData = (d: string) => { for (const k of parseKeys(d)) if (handle(k)) return; render(); };
-    const onResize = () => render();
+    let rt: ReturnType<typeof setTimeout> | undefined;
+    const onResize = () => { clearTimeout(rt); rt = setTimeout(() => { out.write('\x1b[2J\x1b[H'); drawn = false; rowAt = 0; render(); }, 40); };
     process.stdin.on('data', onData); out.on('resize', onResize);
     render();
   });
@@ -192,9 +201,10 @@ export function select(title: string, all: Item[], o: SelectOpts = {}): Promise<
       out.write('\x1b[?7l' + (drawn ? `\x1b[${drawn - 1}A\r` : '') + '\x1b[J' + lines.map((x) => clip(x, W)).join('\n') + '\x1b[?7h');
       drawn = lines.length;
     };
-    const onResize = () => render();
+    let rt: ReturnType<typeof setTimeout> | undefined;
+    const onResize = () => { clearTimeout(rt); rt = setTimeout(() => { out.write('\x1b[2J\x1b[H'); drawn = 0; render(); }, 40); };
     const done = (v: string | undefined) => {
-      process.stdin.off('data', onData); out.off('resize', onResize);
+      process.stdin.off('data', onData); out.off('resize', onResize); clearTimeout(rt);
       out.write((drawn ? `\x1b[${drawn - 1}A\r` : '') + '\x1b[J\x1b[?25h');
       leaveRaw(); resolve(v);
     };

@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.8.1] - 2026-12-15
+
+### Fixed
+- **What you type now wraps onto the next row** inside the input box when it reaches the edge, instead of scrolling sideways. The box grows (up to 8 rows) and shrinks again as you delete.
+- **Resizing the window no longer leaves broken copies of the input box.** A terminal re-flows what is already on screen when its width changes, so the box could not be redrawn in place. Tandemrun now clears the screen and redraws the box (your earlier output stays in the terminal's scrollback). The same goes for open menus.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

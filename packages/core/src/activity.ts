@@ -53,3 +53,13 @@ export function describeTool(name: string, input: Record<string, unknown> | unde
   if (n === 'task' || n === 'agent') return { act: 'other', label: `Delegating: ${clip(String(i.description ?? ''), 60)}` };
   return { act: 'other', label: `Using ${name}` };
 }
+
+/** For an edit or write tool call: the change itself as plain text ("- old" / "+ new"), so verbose views can show it. Empty for other tools. */
+export function describeChange(name: string, input: Record<string, unknown> | undefined): string {
+  const i = input ?? {}; const n = name.toLowerCase().replace(/[^a-z]/g, '');
+  const lines = (t: unknown, mark: string) => String(t ?? '').split('\n').map((l) => mark + ' ' + l).join('\n');
+  if (['edit', 'strreplace', 'editfile'].includes(n) && (i.old_string != null || i.new_string != null)) return [i.old_string ? lines(i.old_string, '-') : '', lines(i.new_string, '+')].filter(Boolean).join('\n');
+  if (n === 'multiedit' && Array.isArray(i.edits)) return (i.edits as Record<string, unknown>[]).map((e) => [e.old_string ? lines(e.old_string, '-') : '', lines(e.new_string, '+')].filter(Boolean).join('\n')).join('\n');
+  if (['write', 'writefile', 'writetofile', 'createfile'].includes(n)) return lines(i.content ?? i.file_text ?? i.CodeContent ?? '', '+');
+  return '';
+}

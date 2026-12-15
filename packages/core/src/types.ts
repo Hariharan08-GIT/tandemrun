@@ -11,6 +11,8 @@ export type ActivityKind = 'read' | 'search' | 'edit' | 'run' | 'web' | 'think' 
 
 export type AgentEvent =
   | { type: 'activity'; act: ActivityKind; label: string }
+  /** What a tool returned (command output, file contents, search hits) or what the agent was thinking. Verbose views only. */
+  | { type: 'detail'; kind: 'result' | 'thought' | 'change'; text: string; ok?: boolean }
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string; delta?: boolean }
   | { type: 'usage'; inputTokens: number; outputTokens: number; costUsd?: number }

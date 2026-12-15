@@ -33,6 +33,10 @@ export type RunEvent =
   | { kind: 'step_activity'; id: string; agent: AgentId; act: ActivityKind; label: string }
   /** The agent's latest narration, clipped. Only for plan steps (not the head's JSON). */
   | { kind: 'step_say'; id: string; agent: AgentId; text: string }
+  /** One complete message from the agent, in full (clipped only when huge). For the detailed views. */
+  | { kind: 'step_message'; id: string; agent: AgentId; text: string }
+  /** What a tool returned, what an edit changed, or what the agent was thinking. For the "everything" views. */
+  | { kind: 'step_detail'; id: string; agent: AgentId; detail: 'result' | 'thought' | 'change'; text: string; ok?: boolean }
   | { kind: 'step_finished'; id: string; agent: AgentId; ok: boolean; status: StepStatus; summary: string; durationMs: number; changed?: boolean }
   | { kind: 'verify'; ok: boolean; cmd: string; output: string }
   | { kind: 'deciding'; round: number }
@@ -402,25 +406,36 @@ export { dataDir };
 
 
 const clipSay = (s: string, n = 400) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? '…' + t.slice(-(n - 1)) : t; };
+/** Keep the start and the end of long output; the middle is what nobody reads. */
+export const clipOutput = (s: string, n = 1600) => { const t = s.replace(/\r/g, '').trimEnd(); return t.length > n ? t.slice(0, Math.round(n * 0.7)) + `\n… ${t.length - n} characters left out …\n` + t.slice(-Math.round(n * 0.3)) : t; };
 
 /**
- * Forwards an agent's parsed events to the run as `step_activity` (tool calls) and `step_say` (narration).
- * Repeats are dropped, narration is throttled, and each attempt is capped, so a chatty agent cannot flood the event log.
+ * Forwards an agent's parsed events to the run as `step_activity` (tool calls), `step_say` (the latest narration, throttled),
+ * `step_message` (each whole message) and `step_detail` (tool output, edits, thoughts).
+ * Repeats are dropped and each attempt is capped, so a chatty agent cannot flood the event log.
  */
-export function makeFeed(emit: (e: RunEvent) => void, id: string, agent: AgentId, withSay: boolean, now: () => number = Date.now, maxActivity = 150, sayEveryMs = 1200) {
-  let last = '', count = 0, say = '', sayAt = 0, sayDirty = false;
+export function makeFeed(emit: (e: RunEvent) => void, id: string, agent: AgentId, withSay: boolean, now: () => number = Date.now, maxActivity = 150, sayEveryMs = 1200, maxDetail = 120) {
+  let last = '', count = 0, say = '', sayAt = 0, sayDirty = false, pending = '', details = 0, messages = 0;
   const pushSay = () => { if (withSay && sayDirty && say.trim()) { emit({ kind: 'step_say', id, agent, text: clipSay(say) }); sayAt = now(); sayDirty = false; } };
+  const pushMessage = (t: string) => { if (withSay && t.trim() && messages++ < 80) emit({ kind: 'step_message', id, agent, text: clipOutput(t, 6000) }); };
+  const flushPending = () => { if (pending) { pushMessage(pending); pending = ''; } };
   return {
     onEvent(e: AgentEvent) {
       if (e.type === 'activity') {
+        flushPending();
         if (e.label === last || count >= maxActivity) return;
         last = e.label; count++;
         emit({ kind: 'step_activity', id, agent, act: e.act, label: e.label });
       } else if (e.type === 'text') {
         say = e.delta ? say + e.text : e.text; sayDirty = true;
+        if (e.delta) pending += e.text; else { flushPending(); pushMessage(e.text); }
         if (now() - sayAt >= sayEveryMs) pushSay();
+      } else if (e.type === 'detail' && details < maxDetail) {
+        flushPending(); details++;
+        const text = clipOutput(e.text, e.kind === 'thought' ? 1200 : 1600);
+        if (text) emit({ kind: 'step_detail', id, agent, detail: e.kind, text, ...(e.ok === undefined ? {} : { ok: e.ok }) });
       }
     },
-    flush: pushSay,
+    flush() { flushPending(); pushSay(); },
   };
 }

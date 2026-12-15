@@ -44,7 +44,7 @@ test('adapters: real tool-call lines become activity events', () => {
   const cl = claude.parse(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/p/a.js' } }] } }));
   assert.deepEqual(cl, [{ type: 'activity', act: 'read', label: 'Reading /p/a.js' }]);
   const think = claude.parse(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'ok' }] } }));
-  assert.deepEqual(think.map((e) => e.type), ['activity', 'text']);
+  assert.deepEqual(think.map((e) => e.type), ['activity', 'detail', 'text']);
 
   const cx = codex.parse(JSON.stringify({ type: 'item.started', item: { id: 'i', type: 'command_execution', command: "/usr/bin/zsh -lc 'cat a.js'", status: 'in_progress' } }));
   assert.deepEqual(cx, [{ type: 'activity', act: 'run', label: 'Running cat a.js' }]);
@@ -75,9 +75,9 @@ test('makeFeed: drops repeats, caps activity, throttles narration and flushes th
   f.onEvent({ type: 'text', text: ' code', delta: true });
   assert.equal(out.length, 1);
   f.flush();
-  assert.equal(out.length, 2);
-  assert.equal((out[1] as any).text, 'Looking at the code');
-  f.flush(); assert.equal(out.length, 2); // nothing new: nothing sent
+  assert.deepEqual(out.map((e) => e.kind), ['step_say', 'step_message', 'step_say']);
+  assert.equal((out[2] as any).text, 'Looking at the code');
+  f.flush(); assert.equal(out.length, 3); // nothing new: nothing sent
 });
 
 test('makeFeed: the head (not a plan step) shows actions but never its raw JSON narration', () => {
@@ -86,4 +86,34 @@ test('makeFeed: the head (not a plan step) shows actions but never its raw JSON 
   f.onEvent({ type: 'text', text: '{"steps":[]}' }); f.flush();
   f.onEvent({ type: 'activity', act: 'read', label: 'Reading README.md' });
   assert.deepEqual(out.map((e) => e.kind), ['step_activity']);
+});
+
+test('adapters expose what tools returned, what edits changed and what the agent thought', () => {
+  const res = claude.parse(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'file one\nfile two', is_error: false }] } }));
+  assert.deepEqual(res, [{ type: 'detail', kind: 'result', text: 'file one\nfile two', ok: true }]);
+  const arr = claude.parse(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: 'boom' }], is_error: true }] } }));
+  assert.deepEqual(arr, [{ type: 'detail', kind: 'result', text: 'boom', ok: false }]);
+  const edit = claude.parse(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: '/p/a.ts', old_string: 'a', new_string: 'b\nc' } }] } }));
+  assert.equal(edit[0]!.type, 'activity');
+  assert.deepEqual(edit[1], { type: 'detail', kind: 'change', text: '- a\n+ b\n+ c' });
+  const think = claude.parse(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'hmm' }] } }));
+  assert.deepEqual(think[1], { type: 'detail', kind: 'thought', text: 'hmm' });
+  const done = codex.parse(JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: 'ok\n', exit_code: 0 } }));
+  assert.deepEqual(done, [{ type: 'detail', kind: 'result', text: 'ok\n', ok: true }]);
+  const bad = codex.parse(JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: '', exit_code: 2 } }));
+  assert.deepEqual(bad, [{ type: 'detail', kind: 'result', text: 'exit code 2', ok: false }]);
+});
+
+test('makeFeed passes whole messages and details through, capped and trimmed', () => {
+  const out: RunEvent[] = [];
+  const f = makeFeed((e) => out.push(e), 's1', 'agy', true, () => 0, 150, 1200, 2);
+  f.onEvent({ type: 'text', text: 'Hello ', delta: true }); f.onEvent({ type: 'text', text: 'world', delta: true });
+  f.onEvent({ type: 'activity', act: 'read', label: 'Reading a.ts' });          // ends the streamed message
+  f.onEvent({ type: 'detail', kind: 'result', text: 'x'.repeat(5000), ok: true });
+  f.onEvent({ type: 'detail', kind: 'thought', text: 'thinking' });
+  f.onEvent({ type: 'detail', kind: 'result', text: 'third is over the cap' });
+  const msgs = out.filter((e) => e.kind === 'step_message'); const det = out.filter((e) => e.kind === 'step_detail');
+  assert.equal(msgs.length, 1); assert.equal((msgs[0] as { text: string }).text, 'Hello world');
+  assert.equal(det.length, 2); assert.ok((det[0] as { text: string }).text.length < 2000);
+  assert.match((det[0] as { text: string }).text, /characters left out/);
 });

@@ -56,6 +56,12 @@ export const agy: Adapter = {
       const s = j.step_update ?? {};
       if (s.step_type === 'agent_response' && s.text_delta) out.push({ type: 'text', text: s.text_delta, delta: true });
       else if (s.step_type === 'tool' && s.state === 'ACTIVE') out.push({ type: 'activity', ...describeTool(String(s.tool_name ?? s.tool_info?.name ?? 'tool'), s.tool_info?.parameters, ctx?.cwd) });
+      else if (s.step_type === 'tool') {
+        // A finished tool call: show what it returned, if AGY reports it (the field name varies by tool).
+        const o = s.output ?? s.tool_output ?? s.result ?? s.tool_result ?? s.stdout;
+        const text = typeof o === 'string' ? o : o && typeof o === 'object' ? JSON.stringify(o, null, 1) : '';
+        if (text.trim()) out.push({ type: 'detail', kind: 'result', text });
+      }
     } else if (j.event === 'result') {
       const r = j.result ?? {};
       const u = r.usage ?? {};

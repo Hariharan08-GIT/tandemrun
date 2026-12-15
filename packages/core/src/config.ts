@@ -32,6 +32,16 @@ export const EFFORTS: Record<AgentId, string[]> = {
   codex: ['low', 'medium', 'high'],
 };
 
+export const VERBOSITY = ['quiet', 'normal', 'detailed', 'full'] as const;
+export type Verbosity = (typeof VERBOSITY)[number];
+export const VERBOSITY_INFO: Record<Verbosity, { label: string; hint: string }> = {
+  quiet: { label: 'Quiet', hint: 'plan, who is working, and the result' },
+  normal: { label: 'Normal', hint: 'plus every action an agent takes (reading, editing, running)' },
+  detailed: { label: 'Detailed', hint: 'plus what each agent says, the head’s reasoning and full step results' },
+  full: { label: 'Everything', hint: 'plus command output, file edits and the agents’ thoughts' },
+};
+export const isVerbosity = (v: unknown): v is Verbosity => (VERBOSITY as readonly string[]).includes(v as string);
+
 export interface TandemrunConfig {
   /** Interface. Switchable any time: `tandemrun ui cli|web`. */
   ui: UiMode;
@@ -62,6 +72,8 @@ export interface TandemrunConfig {
   useCalibration: boolean;
   /** Colour theme for the terminal and the browser: a name from theme.ts, "terminal", "system", "omarchy", or a #rrggbb accent. Empty = not chosen yet (the first run asks). */
   theme: string;
+  /** How much of what the agents do and say is shown while a run goes: quiet, normal, detailed or full. */
+  verbosity: Verbosity;
   /** Folders you have said agents may work in (and everything inside them). */
   trusted: string[];
   /** Ask before agents work in a folder for the first time. */
@@ -88,6 +100,7 @@ export const DEFAULTS: TandemrunConfig = {
   instructions: { global: '', head: '', byAgent: { claude: '', agy: '', codex: '' } },
   useCalibration: true,
   theme: '',
+  verbosity: 'detailed',
   trusted: [],
   requireTrust: true,
 };
@@ -97,6 +110,7 @@ function withDefaults(raw: any): TandemrunConfig {
   const d = DEFAULTS;
   return {
     ...d, ...raw,
+    verbosity: isVerbosity(raw?.verbosity) ? raw.verbosity : d.verbosity,
     roles: { ...d.roles, ...(raw?.roles ?? {}) },
     strengths: { ...d.strengths, ...(raw?.strengths ?? {}) },
     agents: Object.fromEntries([...new Set([...Object.keys(d.agents), ...Object.keys(raw?.agents ?? {})])].map((a) => [a, { model: '', effort: '', ...(d.agents[a] ?? {}), ...(raw?.agents?.[a] ?? {}) }])),

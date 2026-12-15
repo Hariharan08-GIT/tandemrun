@@ -34,6 +34,11 @@ export const codex: Adapter = {
       }
       case 'item.completed':
         if (j.item?.type === 'agent_message' && j.item.text) out.push({ type: 'text', text: j.item.text });
+        else if (j.item?.type === 'command_execution') {
+          const o = String(j.item.aggregated_output ?? '');
+          if (o.trim()) out.push({ type: 'detail', kind: 'result', text: o, ok: j.item.exit_code == null || j.item.exit_code === 0 });
+          else if (j.item.exit_code != null && j.item.exit_code !== 0) out.push({ type: 'detail', kind: 'result', text: `exit code ${j.item.exit_code}`, ok: false });
+        } else if (j.item?.type === 'reasoning' && typeof j.item.text === 'string' && j.item.text.trim()) out.push({ type: 'detail', kind: 'thought', text: j.item.text });
         else if (j.item?.type === 'file_change') {
           const files = (Array.isArray(j.item.changes) ? j.item.changes : []).map((c: { path?: string }) => c?.path).filter(Boolean) as string[];
           out.push({ type: 'activity', act: 'edit', label: files.length ? `Edited ${files.slice(0, 3).map((f) => shortPath(f, ctx?.cwd)).join(', ')}${files.length > 3 ? ` +${files.length - 3} more` : ''}` : 'Edited files' });

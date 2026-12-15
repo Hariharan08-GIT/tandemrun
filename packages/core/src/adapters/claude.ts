@@ -1,6 +1,6 @@
 import type { Adapter, AgentEvent } from '../types.ts';
 import { RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
-import { describeTool } from '../activity.ts';
+import { describeChange, describeTool } from '../activity.ts';
 
 const READ_TOOLS = 'Read,Grep,Glob,WebSearch,WebFetch';
 const WRITE_TOOLS = 'Read,Grep,Glob,Edit,Write,NotebookEdit';
@@ -30,8 +30,22 @@ export const claude: Adapter = {
     else if (j.type === 'assistant') {
       for (const b of j.message?.content ?? []) {
         if (b.type === 'text' && b.text) out.push({ type: 'text', text: b.text });
-        else if (b.type === 'tool_use' && b.name) out.push({ type: 'activity', ...describeTool(String(b.name), b.input, ctx?.cwd) });
-        else if (b.type === 'thinking') out.push({ type: 'activity', act: 'think', label: 'Thinking…' });
+        else if (b.type === 'tool_use' && b.name) {
+          out.push({ type: 'activity', ...describeTool(String(b.name), b.input, ctx?.cwd) });
+          const change = describeChange(String(b.name), b.input);
+          if (change) out.push({ type: 'detail', kind: 'change', text: change });
+        }
+        else if (b.type === 'thinking') {
+          out.push({ type: 'activity', act: 'think', label: 'Thinking…' });
+          if (typeof b.thinking === 'string' && b.thinking.trim()) out.push({ type: 'detail', kind: 'thought', text: b.thinking });
+        }
+      }
+    } else if (j.type === 'user') {
+      // The tool results Claude Code sends back to the model: what a command printed, what a file contained.
+      for (const b of Array.isArray(j.message?.content) ? j.message.content : []) {
+        if (b.type !== 'tool_result') continue;
+        const text = typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: { text?: string }) => x?.text ?? '').join('\n') : '';
+        if (text.trim()) out.push({ type: 'detail', kind: 'result', text, ok: b.is_error !== true });
       }
     } else if (j.type === 'rate_limit_event') {
       const st = j.rate_limit_info?.status;

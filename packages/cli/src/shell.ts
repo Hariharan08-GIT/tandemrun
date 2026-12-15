@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 
 import { arch, cpus, homedir, hostname, platform, release, totalmem, userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
-  configDir, detectAll, detectTestCmd, isTrusted, loadConfig, matchingPreset, PRESETS, readOmarchyTheme, repoStatus, setConfig, Store, THEMES, trustFolder, type TandemrunConfig,
+  configDir, detectAll, detectTestCmd, isTrusted, loadConfig, matchingPreset, PRESETS, readOmarchyTheme, repoStatus, setConfig, Store, THEMES, trustFolder, VERBOSITY, VERBOSITY_INFO, type TandemrunConfig, type Verbosity,
 } from '@tandemrun/core';
 import { guard, readLine, select, type Item } from './input.ts';
 import { agentc, box, c, clip, cols, currentTheme, logo, mark, paintWith, sessionHints, setTheme, spin, swatches, tilde, vlen } from './ui.ts';
@@ -20,7 +20,7 @@ export interface ShellDeps {
 const PASS = ['agents', 'pool', 'runs', 'show', 'doctor', 'config', 'scores', 'presets', 'ping', 'calibrate', 'agent', 'init', 'service', 'merge'];
 const LOCAL: Record<string, string> = {
   menu: 'the main menu (Tab on an empty line)', help: 'what you can do here', new: 'forget the conversation; the next message starts fresh',
-  cd: 'change project or folder', projects: 'list git projects nearby', settings: 'change settings', theme: 'change the colours', preset: 'fast, balanced or thorough', ui: 'terminal or browser',
+  cd: 'change project or folder', projects: 'list git projects nearby', settings: 'change settings', theme: 'change the colours', verbosity: 'how much of the agents’ work you see', preset: 'fast, balanced or thorough', ui: 'terminal or browser',
   trust: 'trust this folder so agents may work here', setup: 'turn this folder into a git project', welcome: 'run the first-time setup again',
   diff: 'show what the last run changed', merge: 'put the last run’s work into your project', runs: 'recent runs', show: 'steps and timeline of a run',
   agents: 'detected agents and accounts', pool: 'account health', doctor: 'check your setup', config: 'show or change a setting', scores: 'measured agent scores',
@@ -102,6 +102,7 @@ export async function startShell(d: ShellDeps): Promise<void> {
       `${key('Tests')}${testsLabel()}`,
       `${key('Style')}${conf.autonomy === 'approve' ? 'asks before running a plan' : 'runs on its own'}${c.dim(' · ' + (conf.autoMerge === 'always' ? 'merges automatically' : conf.autoMerge === 'never' ? 'you merge' : 'merges new projects'))}`,
       `${key('Theme')}${themeLabel()}`,
+      `${key('Detail')}${VERBOSITY_INFO[conf.verbosity].label}${c.dim('  /verbosity')}`,
       '', c.accent('Agents'),
       ...det.map((a, i) => {
         const n = a.slots.length;
@@ -183,12 +184,14 @@ export async function startShell(d: ShellDeps): Promise<void> {
       { value: 'head', label: 'Head agent', hint: conf.head },
       { value: 'autonomy', label: 'Run style', hint: conf.autonomy === 'approve' ? 'asks before running a plan' : 'runs on its own' },
       { value: 'automerge', label: 'Merging', hint: conf.autoMerge === 'always' ? 'automatic' : conf.autoMerge === 'never' ? 'you merge' : 'automatic for new projects' },
+      { value: 'verbosity', label: 'How much I see', hint: VERBOSITY_INFO[conf.verbosity].label },
       { value: 'ui', label: 'Interface', hint: conf.ui === 'web' ? 'browser' : 'terminal' },
       { value: 'trust', label: 'Folder trust', hint: conf.requireTrust ? 'asks before agents work in a new folder' : 'off' },
     ]);
     if (!key) return;
     if (key === 'theme') return themeMenu();
     if (key === 'preset') return presetMenu();
+    if (key === 'verbosity') return verbosityMenu();
     if (key === 'trust') { setConfig({ requireTrust: !conf.requireTrust }); console.log(c.dim(`  Folder trust is now ${conf.requireTrust ? 'off' : 'on'}.`)); return; }
     const opts: Record<string, Item[]> = {
       head: (await detectAll()).filter((a) => a.slots.length).map((a) => ({ value: a.agent, label: a.agent })),
@@ -201,6 +204,11 @@ export async function startShell(d: ShellDeps): Promise<void> {
     if (key === 'ui') setConfig({ ui: v as 'cli' | 'web' }); else await self(['config', key, v]);
     console.log(c.ok('  ✔ ') + 'Saved.');
   }
+  /** quiet / normal / detailed / full: what a run prints while it works. */
+  async function pickVerbosity(initial: Verbosity): Promise<Verbosity | undefined> {
+    return (await choose('How much do you want to see while agents work?', VERBOSITY.map((v) => ({ value: v, label: VERBOSITY_INFO[v].label, hint: VERBOSITY_INFO[v].hint + (v === 'detailed' ? '  (recommended)' : '') })), { initial })) as Verbosity | undefined;
+  }
+  async function verbosityMenu() { const v = await pickVerbosity(cfg().verbosity); if (v) { setConfig({ verbosity: v }); console.log(c.ok('  ✔ ') + `You will see: ${VERBOSITY_INFO[v].label.toLowerCase()}. ${c.dim('Applies from the next run.')}`); } }
   async function themeMenu() { const v = await pickTheme(); if (v) { setConfig({ theme: v }); console.log(c.ok('  ✔ ') + `Theme: ${themeLabel()}`); } }
   async function presetMenu() {
     const cur = matchingPreset(cfg());
@@ -225,6 +233,7 @@ export async function startShell(d: ShellDeps): Promise<void> {
     } else if (det.length === 1) patch.head = det[0]!.agent;
     const style = await choose('How should it run?', [{ value: 'unattended', label: 'On its own', hint: 'recommended: always in an isolated worktree, you review before it reaches your files' }, { value: 'approve', label: 'Ask me before each plan runs' }], { initial: 'unattended' });
     if (style) patch.autonomy = style as 'unattended' | 'approve';
+    patch.verbosity = (await pickVerbosity('detailed')) ?? 'detailed';
     setConfig(patch);
     await ensureTrusted();
     console.log('\n' + c.ok('  ✔ ') + 'All set. ' + c.dim('/settings changes any of this, /welcome runs it again.'));
@@ -304,7 +313,7 @@ export async function startShell(d: ShellDeps): Promise<void> {
 
   async function mainMenu() {
     const v = await choose('What would you like to do?', [
-      { value: 'cd', label: 'Change project', hint: tilde(repo) }, { value: 'runs', label: 'Recent runs' }, { value: 'settings', label: 'Settings' }, { value: 'theme', label: 'Colour theme', hint: themeLabel() },
+      { value: 'cd', label: 'Change project', hint: tilde(repo) }, { value: 'runs', label: 'Recent runs' }, { value: 'settings', label: 'Settings' }, { value: 'theme', label: 'Colour theme', hint: themeLabel() }, { value: 'verbosity', label: 'How much I see', hint: VERBOSITY_INFO[cfg().verbosity].label },
       { value: 'doctor', label: 'Check my setup' }, { value: 'agents', label: 'Agents and accounts' }, { value: 'web', label: 'Open the browser interface' }, { value: 'trust', label: 'Trust this folder' },
       { value: 'help', label: 'Help' }, { value: 'exit', label: 'Leave' },
     ]);
@@ -350,6 +359,10 @@ export async function startShell(d: ShellDeps): Promise<void> {
       case 'trust': await ensureTrusted(); return;
       case 'settings': case 'set': return settingsMenu();
       case 'theme': { if (args[0]) { const t = args[0]; setTheme(t); setConfig({ theme: t }); console.log(c.ok('  ✔ ') + `Theme: ${themeLabel()}`); return; } return themeMenu(); }
+      case 'verbosity': case 'detail': {
+        if (args[0]) return self(['verbosity', args[0]]);
+        return verbosityMenu();
+      }
       case 'preset': return args[0] ? self(['preset', args[0]]) : presetMenu();
       case 'ui': if (args[0]) return self(['ui', args[0]]); { const v = await choose('Interface', [{ value: 'cli', label: 'Terminal' }, { value: 'web', label: 'Browser' }]); if (v) { setConfig({ ui: v as 'cli' | 'web' }); console.log(c.ok('  ✔ ') + `Saved. ${c.dim(v === 'web' ? '`tandemrun` now opens the browser.' : '`tandemrun` now opens this session.')}`); } return; }
       case 'test': {

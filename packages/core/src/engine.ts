@@ -415,7 +415,7 @@ export const clipOutput = (s: string, n = 1600) => { const t = s.replace(/\r/g, 
  * Repeats are dropped and each attempt is capped, so a chatty agent cannot flood the event log.
  */
 export function makeFeed(emit: (e: RunEvent) => void, id: string, agent: AgentId, withSay: boolean, now: () => number = Date.now, maxActivity = 150, sayEveryMs = 1200, maxDetail = 120) {
-  let last = '', count = 0, say = '', sayAt = 0, sayDirty = false, pending = '', details = 0, messages = 0;
+  let last = '', lastChange = '', count = 0, say = '', sayAt = 0, sayDirty = false, pending = '', details = 0, messages = 0;
   const pushSay = () => { if (withSay && sayDirty && say.trim()) { emit({ kind: 'step_say', id, agent, text: clipSay(say) }); sayAt = now(); sayDirty = false; } };
   const pushMessage = (t: string) => { if (withSay && t.trim() && messages++ < 80) emit({ kind: 'step_message', id, agent, text: clipOutput(t, 6000) }); };
   const flushPending = () => { if (pending) { pushMessage(pending); pending = ''; } };
@@ -430,8 +430,8 @@ export function makeFeed(emit: (e: RunEvent) => void, id: string, agent: AgentId
         say = e.delta ? say + e.text : e.text; sayDirty = true;
         if (e.delta) pending += e.text; else { flushPending(); pushMessage(e.text); }
         if (now() - sayAt >= sayEveryMs) pushSay();
-      } else if (e.type === 'detail' && details < maxDetail) {
-        flushPending(); details++;
+      } else if (e.type === 'detail' && details < maxDetail && !(e.kind === 'change' && e.text === lastChange)) {
+        flushPending(); details++; if (e.kind === 'change') lastChange = e.text;
         const text = clipOutput(e.text, e.kind === 'thought' ? 1200 : 1600);
         if (text) emit({ kind: 'step_detail', id, agent, detail: e.kind, text, ...(e.ok === undefined ? {} : { ok: e.ok }) });
       }

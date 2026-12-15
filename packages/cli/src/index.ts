@@ -10,13 +10,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startShell } from './shell.ts';
+import { changeLines, resultLines, sayLines, shows, textBlock, thoughtLines } from './feed.ts';
 import { agentc, agentHex, box, c, clip, frameNo, hints, out, paintWith, sessionHints, setTheme, spin, spinner, tilde } from './ui.ts';
 
 import { parseArgs } from 'node:util';
 import {
   loadRegistry, detectAll, mergeRun, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
   renderLaunchdPlist, renderSystemdUnit, serviceCommands, serviceFile, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
-  isTrusted, trustFolder, isValidTheme, THEME_NAMES, PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
+  isTrusted, trustFolder, isValidTheme, isVerbosity, VERBOSITY, VERBOSITY_INFO, type Verbosity, THEME_NAMES, PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
   type AgentId, type CalibrationProgress, type TandemrunConfig, type RunEvent, type Slot, type UiMode,
 } from '@tandemrun/core';
 
@@ -47,13 +48,14 @@ const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, A
   tandemrun ping [--all]          send a tiny test prompt to each agent (--all: every slot)
   tandemrun ui [cli|web]          show or switch the interface (can switch any time)
   tandemrun theme [name]          colours: tandem ember ocean violet forest mono terminal system omarchy #rrggbb
+  tandemrun verbosity [level]     how much of the agents' work is shown: quiet normal detailed full
   tandemrun trust [folder]        let agents work in this folder (asked the first time)
   tandemrun calibrate [--full] [--agent <id>]   measure each agent on small benchmark tasks (uses some quota)
   tandemrun scores                show the measured scores
   tandemrun presets               list presets  |  tandemrun preset <fast|balanced|thorough>  apply one
   tandemrun config                show settings
   tandemrun config <key> <value>  set one. Keys:
-      head | research | build | review | autonomy | automerge (never|new|always) | timeout | parallel | rounds | stall | calibration (on/off)
+      head | research | build | review | autonomy | automerge (never|new|always) | verbosity (quiet|normal|detailed|full) | timeout | parallel | rounds | stall | calibration (on/off)
       model.<agent> | effort.<agent> | rules.global | rules.head | rules.<agent> | strength.<agent>
       (use "" to clear, e.g. tandemrun config model.claude "")
 
@@ -119,9 +121,16 @@ function lanesView(): string[] {
   return rows;
 }
 
+/** How much of the run is printed (set from the settings at the start of each run). */
+let verbosity: Verbosity = 'detailed';
+/** What each step has already said in full, so its final answer is not printed a second time. */
+const said = new Map<string, string>();
+const squash = (t: string) => t.replace(/\s+/g, '');
+const emitLines = (lines: string[]) => { for (const l of lines) out(l); };
+
 function render(e: RunEvent): void {
   switch (e.kind) {
-    case 'run_started': lanes.clear(); headNote = ''; out(c.dim(`run ${e.runId} · branch ${e.branch}`)); break;
+    case 'run_started': lanes.clear(); said.clear(); headNote = ''; out(c.dim(`run ${e.runId} · branch ${e.branch}`)); break;
     case 'setup': out(`${e.ok ? c.ok('✔') : c.bad('✘')} dependencies ${e.ok ? 'installed' : 'failed to install (continuing)'} ${c.dim('(' + e.cmd + ')')}`); break;
     case 'planning': headNote = `${c.b('head')} ${agentc(e.head)} is planning the work…`; spin.set(lanesView); break;
     case 'plan':
@@ -129,7 +138,12 @@ function render(e: RunEvent): void {
       for (const st of e.steps) { const l = lanes.get(st.agent) ?? { total: 0, done: 0, active: new Map() }; l.total++; lanes.set(st.agent, l); }
       spin.stop();
       out(`\n${c.accent('◆')} ${c.b('Plan')} ${c.dim(`${e.steps.length} step${e.steps.length === 1 ? '' : 's'}`)}${e.source === 'fallback' ? c.bad('  fallback: the head gave no valid plan') : ''}${e.note ? c.dim('  ' + oneLine(e.note)) : ''}`);
-      for (const s of e.steps) out(`  ${c.dim(s.id.padEnd(3))} ${agentc(s.agent.padEnd(7))} ${s.mode === 'write' ? c.warn('edit') : c.dim('read')}  ${clip(oneLine(s.goal), 70)}${s.needs.length ? c.dim('  after ' + s.needs.join(', ')) : ''}`);
+      for (const s of e.steps) {
+        const head = `  ${c.dim(s.id.padEnd(3))} ${agentc(s.agent.padEnd(7))} ${s.mode === 'write' ? c.warn('edit') : c.dim('read')}  `;
+        if (shows(verbosity, 'detailed')) { out(head + c.dim(s.needs.length ? 'after ' + s.needs.join(', ') : 'starts right away')); emitLines(textBlock(s.goal, 8, 12)); }
+        else out(head + clip(oneLine(s.goal), 70) + (s.needs.length ? c.dim('  after ' + s.needs.join(', ')) : ''));
+      }
+      if (shows(verbosity, 'detailed') && e.note) { out(c.dim('  head’s note:')); emitLines(textBlock(e.note, 4, 8)); }
       out();
       break;
     case 'awaiting_approval': spin.stop(); break;
@@ -141,18 +155,24 @@ function render(e: RunEvent): void {
       spin.set(lanesView); break;
     }
     case 'step_failover': out(c.warn(`  ${e.id}: ${e.from} ${e.reason}, trying the next account…`)); break;
-    case 'step_activity': { const a = lanes.get(agentOf(e.agent))?.active.get(e.id); if (a) a.label = e.label; out(c.dim(`    ┊ ${e.label}`)); break; }
-    case 'step_say': break; // narration is for the browser view; the terminal shows actions
+    case 'step_activity': { const a = lanes.get(agentOf(e.agent))?.active.get(e.id); if (a) a.label = e.label; if (shows(verbosity, 'normal')) out(c.dim(`    ┊ ${e.label}`)); break; }
+    case 'step_say': break; // the latest words, for the browser's live view; the terminal prints each whole message below
+    case 'step_message': if (shows(verbosity, 'detailed')) { said.set(e.id, (said.get(e.id) ?? '') + squash(e.text)); emitLines(sayLines(e.agent, e.text)); } break;
+    case 'step_detail':
+      if (!shows(verbosity, 'full')) break;
+      emitLines(e.detail === 'change' ? changeLines(e.text) : e.detail === 'thought' ? thoughtLines(e.text) : resultLines(e.text, e.ok));
+      break;
     case 'step_heartbeat': if (e.idleSec > 60) out(c.warn(`  ${e.id} (${e.agent}) has been quiet for ${e.idleSec}s`)); break;
     case 'step_finished': {
       let who = e.id;
       for (const [agent, l] of lanes) if (l.active.delete(e.id)) { l.done++; who = agent; }
-      out(`${e.ok ? c.ok('✔') : c.bad('✘')} ${c.dim(e.id)} ${agentc(who)} ${e.ok ? 'done' : e.status} ${c.dim(fmtS(e.durationMs))}${e.ok ? '' : c.dim('  ' + clip(plain(e.summary.split('\n')[0]!), 90))}`);
+      out(`${e.ok ? c.ok('✔') : c.bad('✘')} ${c.dim(e.id)} ${agentc(who)} ${e.ok ? 'done' : e.status} ${c.dim(fmtS(e.durationMs))}${e.ok || shows(verbosity, 'detailed') ? '' : c.dim('  ' + clip(plain(e.summary.split('\n')[0]!), 90))}`);
+      if (shows(verbosity, 'detailed') && e.summary.trim() && e.status !== 'skipped' && !(said.get(e.id) ?? '').includes(squash(e.summary).slice(0, 400))) emitLines(textBlock(e.summary, 6, 24));
       break;
     }
-    case 'verify': out(`${e.ok ? c.ok('✔') : c.bad('✘')} tests ${e.ok ? 'passed' : c.bad('failed')} ${c.dim('(' + e.cmd + ')')}`); break;
+    case 'verify': out(`${e.ok ? c.ok('✔') : c.bad('✘')} tests ${e.ok ? 'passed' : c.bad('failed')} ${c.dim('(' + e.cmd + ')')}`); if (e.output && (!e.ok ? shows(verbosity, 'normal') : shows(verbosity, 'full'))) emitLines(resultLines(e.output, e.ok, e.ok ? 12 : 24)); break;
     case 'deciding': headNote = `${c.b('head')} is deciding what to do next…`; spin.set(lanesView); break;
-    case 'decision': headNote = ''; spin.stop(); out(`${c.accent('◆')} ${c.b('Head')} ${c.dim('→')} ${e.action}${e.by === 'kernel' ? c.dim(' (clean run)') : ''} ${c.dim('· ' + clip(oneLine(e.reason), 110))}`); break;
+    case 'decision': headNote = ''; spin.stop(); out(`${c.accent('◆')} ${c.b('Head')} ${c.dim('→')} ${e.action}${e.by === 'kernel' ? c.dim(' (clean run)') : ''}${shows(verbosity, 'detailed') ? '' : ' ' + c.dim('· ' + clip(oneLine(e.reason), 110))}`); if (shows(verbosity, 'detailed')) emitLines(textBlock(e.reason, 4, 10)); break;
     case 'merged': out(`${c.ok('✔')} merged into your project ${c.dim('(' + e.into + ')')}`); break;
     case 'merge_skipped': out(c.dim(`  not merged automatically: ${e.reason}`)); break;
     case 'run_finished': spin.stop(); break;
@@ -190,6 +210,7 @@ async function execRun(task: string, repo: string, test: string | undefined, x: 
   }
   const known = { ids: reg.ids(), efforts: reg.efforts() };
   const rs = resolveRunSettings(withAgents(loadConfig(), reg.adapters), st.root!, { testCmd: test, known });
+  verbosity = isVerbosity(process.env.TANDEMRUN_VERBOSITY) ? process.env.TANDEMRUN_VERBOSITY : rs.cfg.verbosity;
   for (const w of rs.project.warnings) console.log(c.dim(`.tandemrun.json: ${w}`));
   const store = new Store();
   try {
@@ -367,6 +388,7 @@ function configPatch(key: string, value: string): Record<string, unknown> {
     case 'research': case 'build': case 'review': return { roles: { [k]: value } };
     case 'autonomy': return { autonomy: value };
     case 'automerge': return { autoMerge: value };
+    case 'verbosity': return { verbosity: value as Verbosity };
     case 'timeout': return { stageTimeoutMin: n };
     case 'parallel': return { maxParallel: n };
     case 'rounds': return { maxRounds: n };
@@ -585,6 +607,11 @@ async function main() {
       if (!a) { const t = loadConfig().theme || 'tandem'; console.log(`theme: ${c.b(t)}   ${c.dim('available: ' + [...THEME_NAMES, 'system', 'omarchy', '#rrggbb'].join(' · '))}`); return; }
       if (!isValidTheme(a)) { console.error(c.bad(`unknown theme "${a}". Try: ${[...THEME_NAMES, 'system', 'omarchy', '#rrggbb'].join(', ')}`)); process.exit(2); }
       setConfig({ theme: a }); setTheme(a); console.log(`${c.ok('✔')} theme set to ${c.b(a)}`); return;
+    }
+    case 'verbosity': {
+      if (!a) { const v = loadConfig().verbosity; console.log(`verbosity: ${c.b(v)}   ${c.dim(VERBOSITY_INFO[v].hint)}\n` + VERBOSITY.map((x) => `  ${x === v ? c.ok('●') : c.dim('○')} ${x.padEnd(9)} ${c.dim(VERBOSITY_INFO[x].hint)}`).join('\n')); return; }
+      if (!isVerbosity(a)) { console.error(c.bad(`unknown level "${a}". Choose: ${VERBOSITY.join(', ')}`)); process.exit(2); }
+      setConfig({ verbosity: a }); console.log(`${c.ok('✔')} verbosity set to ${c.b(a)} ${c.dim('· ' + VERBOSITY_INFO[a].hint)}`); return;
     }
     case 'trust': {
       const dir = resolve(a ?? process.cwd()); const st = repoStatus(dir);

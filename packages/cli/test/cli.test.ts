@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -87,4 +87,48 @@ test('input: arrow keys, Ctrl combinations, delete and pasted text are told apar
   assert.deepEqual(names('\x1b[1;5C\x1b[1;5D'), ['word-right', 'word-left']);
   assert.deepEqual(names('\x1b[200~line one\nline two\x1b[201~'), ['paste:line one\nline two']);
   assert.deepEqual(names('\x1b'), ['escape']);
+});
+
+import { limit, shows, wrap, sayLines, resultLines, changeLines, textBlock } from '../src/feed.ts';
+
+test('verbosity levels are ordered quiet < normal < detailed < full', () => {
+  assert.ok(shows('full', 'detailed') && shows('detailed', 'detailed') && shows('normal', 'normal'));
+  assert.ok(!shows('quiet', 'normal') && !shows('normal', 'detailed') && !shows('detailed', 'full'));
+});
+
+test('wrap keeps line breaks, indentation and breaks very long words', () => {
+  const w = wrap('one two three four five six seven eight nine ten', 20);
+  assert.ok(w.every((l) => [...l].length <= 20), w.join('|'));
+  assert.equal(w.join(' '), 'one two three four five six seven eight nine ten');
+  assert.deepEqual(wrap('a\n\n  indented line', 40), ['a', '', '  indented line']);
+  const long = wrap('x'.repeat(50), 20);
+  assert.ok(long.length >= 3 && long.every((l) => [...l].length <= 20));
+});
+
+test('limit trims long output but says how much was left out', () => {
+  const lines = Array.from({ length: 40 }, (_, i) => 'line ' + i);
+  const l = limit(lines, 10);
+  assert.equal(l.length, 11);
+  assert.match(strip(l.join('\n')), /… 30 more lines/);
+  assert.equal(limit(['a', 'b'], 10).length, 2);
+});
+
+test('what an agent says, what a tool printed and what an edit changed are all shown in full', () => {
+  const say = strip(sayLines('agy:2', 'I will add **a test** and run `npm test`.').join('\n'));
+  assert.match(say, /agy says/); assert.match(say, /I will add a test and run npm test\./);
+  assert.match(strip(resultLines('PASS a\nFAIL b', false).join('\n')), /FAIL b/);
+  const ch = changeLines('- old\n+ new');
+  assert.match(strip(ch.join('\n')), /- old/); assert.match(strip(ch.join('\n')), /\+ new/);
+  assert.match(strip(textBlock('The head wants to double check the plan.').join('\n')), /double check/);
+});
+
+test('the verbosity command lists the levels and saves a choice (isolated settings)', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'tr-verb-'));
+  const env = { ...process.env, HOME: tmp, XDG_CONFIG_HOME: join(tmp, 'c'), XDG_DATA_HOME: join(tmp, 'd'), TANDEMRUN_HOME: join(tmp, 't'), TANDEMRUN_DATA: join(tmp, 'x'), NO_COLOR: '1' };
+  const run = (...a: string[]) => spawnSync('node', [CLI, ...a], { env, encoding: 'utf8' });
+  assert.match(run('verbosity').stdout, /verbosity: detailed/);
+  assert.match(run('verbosity', 'full').stdout, /verbosity set to full/);
+  assert.match(run('verbosity').stdout, /verbosity: full/);
+  assert.equal(run('verbosity', 'loud').status, 2);
+  rmSync(tmp, { recursive: true, force: true });
 });

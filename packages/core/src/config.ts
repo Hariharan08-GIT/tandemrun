@@ -178,6 +178,7 @@ export function validateConfigPatch(raw: unknown, current: TandemrunConfig, know
         case 'head': if (!known.ids.includes(r.head as string)) throw new Error('unknown head agent'); out.head = r.head as AgentId; break;
         case 'autonomy': if (r.autonomy !== 'unattended' && r.autonomy !== 'approve') throw new Error('autonomy must be "unattended" or "approve"'); out.autonomy = r.autonomy; break;
         case 'autoMerge': if (r.autoMerge !== 'never' && r.autoMerge !== 'new' && r.autoMerge !== 'always') throw new Error('autoMerge must be "never", "new" or "always"'); out.autoMerge = r.autoMerge; break;
+        case 'verbosity': if (!isVerbosity(r.verbosity)) throw new Error('verbosity must be "quiet", "normal", "detailed" or "full"'); out.verbosity = r.verbosity; break;
         case 'roles': {
           const ro = r.roles as Record<string, unknown>;
           const next = { ...current.roles };

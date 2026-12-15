@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Adapter, AgentEvent, Slot } from '../types.ts';
 import { AUTH_RE, RATE_LIMIT_RE, safeArg, tryJson, which } from '../util.ts';
-import { describeTool } from '../activity.ts';
+import { describeChange, describeTool } from '../activity.ts';
 
 const POOL_DIR = join(homedir(), '.gemini-accounts');
 
@@ -55,7 +55,12 @@ export const agy: Adapter = {
     else if (j.event === 'step_update') {
       const s = j.step_update ?? {};
       if (s.step_type === 'agent_response' && s.text_delta) out.push({ type: 'text', text: s.text_delta, delta: true });
-      else if (s.step_type === 'tool' && s.state === 'ACTIVE') out.push({ type: 'activity', ...describeTool(String(s.tool_name ?? s.tool_info?.name ?? 'tool'), s.tool_info?.parameters, ctx?.cwd) });
+      else if (s.step_type === 'tool' && s.state === 'ACTIVE') {
+        const name = String(s.tool_name ?? s.tool_info?.name ?? 'tool');
+        out.push({ type: 'activity', ...describeTool(name, s.tool_info?.parameters, ctx?.cwd) });
+        const change = describeChange(name, s.tool_info?.parameters);
+        if (change) out.push({ type: 'detail', kind: 'change', text: change });
+      }
       else if (s.step_type === 'tool') {
         // A finished tool call: show what it returned, if AGY reports it (the field name varies by tool).
         const o = s.output ?? s.tool_output ?? s.result ?? s.tool_result ?? s.stdout;

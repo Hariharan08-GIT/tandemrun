@@ -50,7 +50,9 @@ test('shell: real commands run as commands, plain English goes to the agents', (
 const noAgents = () => {
   const bin = mkdtempSync(join(tmpdir(), 'noagents-')); mkdirSync(bin, { recursive: true });
   for (const b of ['node', 'git', 'sh', 'env']) symlinkSync(which(b), join(bin, b));
-  return { PATH: bin, HOME: mkdtempSync(join(tmpdir(), 'home-')), TANDEMRUN_DATA: mkdtempSync(join(tmpdir(), 'data-')), NO_COLOR: '1' };
+  const home = mkdtempSync(join(tmpdir(), 'home-'));
+  // XDG_* are set explicitly: a developer's environment often points them at their real settings
+  return { PATH: bin, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), XDG_DATA_HOME: join(home, 'data'), TANDEMRUN_HOME: join(home, 'tandemrun'), TANDEMRUN_DATA: mkdtempSync(join(tmpdir(), 'data-')), NO_COLOR: '1' };
 };
 
 test('no agents installed: doctor says what to install and exits non-zero', () => {

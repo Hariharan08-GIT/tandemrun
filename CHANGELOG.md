@@ -8,6 +8,7 @@ All notable changes are documented here. The format follows [Keep a Changelog](h
 - **An interactive terminal session.** `tandemrun shell` (and plain `tandemrun` when your interface is `cli`) opens a Claude Code style session in your project: type what you want and see every agent's steps live; the next message continues the same work (`/new` starts fresh). Slash commands reach everything else (`/diff`, `/merge`, `/runs`, `/show`, `/agents`, `/pool`, `/doctor`, `/config`, `/preset`, `/scores`, `/ping`, `/calibrate`, `/agent`, `/init`, `/cd`, `/test`, `/web`, `/help`), `!cmd` runs a shell command, Tab completes, history is remembered between sessions, Ctrl-C stops the current run without leaving, and plan approval is asked inline when autonomy is "approve".
 
 ### Fixed
+- **The run page scrolls as one page.** The activity log, per-step activity lists and test output were boxes with their own scrollbars, so the mouse wheel scrolled the box instead of the page whenever the pointer was over one. They now simply grow with their content; only wide code scrolls sideways.
 - `tandemrun runs` showed merged runs with a red cross. Step summaries in the terminal no longer print raw markdown links.
 
 ## [0.4.0] - 2026-12-15

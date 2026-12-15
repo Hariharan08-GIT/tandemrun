@@ -218,7 +218,7 @@ a.tile:hover { border-color: var(--line2); background: var(--panel2); }
 .now .say { color: var(--muted); font-size: 12.5px; font-style: italic; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ic { width: 1.3em; text-align: center; flex: none; }
 .acts { margin-top: 10px; }
-.acts ol { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); display: grid; gap: 3px; max-height: 220px; overflow: auto; font-size: 12.5px; color: var(--muted); }
+.acts ol { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
 .acts li { display: flex; gap: 8px; align-items: baseline; min-width: 0; overflow-wrap: anywhere; }
 
 .verdict { display: grid; gap: 22px; padding: 26px; border-radius: var(--r-lg); border: 1px solid var(--line2); background: var(--panel); }
@@ -237,7 +237,7 @@ details > summary::-webkit-details-marker { display: none; }
 details > summary::before { content: ""; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .2s var(--ease); margin-right: 2px; }
 details[open] > summary::before { transform: rotate(45deg); }
 details > summary:hover { color: var(--text); }
-.log { display: grid; gap: 1px; max-height: 300px; overflow: auto; font-size: 12.5px; }
+.log { display: grid; gap: 1px; font-size: 12.5px; }
 .log div { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 4px 0; color: var(--muted); }
 .log .good { color: var(--good); } .log .bad { color: var(--bad); }
 .log .faint { font-variant-numeric: tabular-nums; }
@@ -295,7 +295,7 @@ textarea.t, input.t { width: 100%; resize: vertical; line-height: 1.5; } textare
 .cell { display: grid; gap: 5px; min-width: 70px; } .cell b { font: 400 20px/1 var(--serif); font-variant-numeric: tabular-nums; }
 .progress { height: 4px; border-radius: 99px; background: var(--panel3); overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--accent); transition: width .4s var(--ease); }
-pre.out { margin: 10px 0 0; padding: 14px; background: #0b0b0d; border: 1px solid var(--line); border-radius: var(--r); font: 12.5px/1.55 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; color: var(--muted); }
+pre.out { margin: 10px 0 0; padding: 14px; background: #0b0b0d; border: 1px solid var(--line); border-radius: var(--r); font: 12.5px/1.55 var(--mono); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 
 @media (max-width: 640px) {
   .wrap { padding: 0 18px; } .hero { padding-top: 36px; } .chip input { width: 170px; } .slotrow { grid-template-columns: 70px 1fr; }

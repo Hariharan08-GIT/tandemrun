@@ -57,7 +57,7 @@ Prefer the terminal? Start an interactive session, like a chat with your team:
 tandemrun shell
 ```
 
-Type what you want built and watch each agent work, live. When it finishes, keep typing to change or extend it: the next message builds on the last. Slash commands run everything else (`/diff`, `/merge`, `/runs`, `/agents`, `/doctor`, `/config`, `/cd`, `/test`, `/new`, `/help`), `!cmd` runs a shell command, Tab completes, and Ctrl-C stops a run without leaving. For a single one-off run: `tandemrun run "<task>"`.
+Type what you want built and watch each agent work, live. When it finishes, keep typing to change or extend it: the next message builds on the last. Real commands such as `git status` or `npm test` run as typed, `cd` changes project, and slash commands cover the rest (`/diff`, `/merge`, `/runs`, `/agents`, `/doctor`, `/settings`, `/preset`, `/projects`, `/test`, `/new`, `/exit`, `/help`). Tab completes, and Ctrl-C stops a run without leaving. For a single one-off run: `tandemrun run "<task>"`.
 
 Want to hack on Tandemrun itself? Run it from source: see [CONTRIBUTING](CONTRIBUTING.md).
 

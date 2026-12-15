@@ -48,7 +48,7 @@ Type what you want, press **Build it**, watch the team work, then review the dif
 tandemrun shell
 ```
 
-This opens an interactive session in your project folder. Type what you want and watch every agent's steps live. Afterwards, just keep typing: the next message continues the same work. Useful commands inside it: `/diff` (see the changes), `/merge` (keep them), `/new` (start fresh), `/runs`, `/agents`, `/doctor`, `/config`, `/cd <folder>`, `/test <command>`, `/web` (jump to the browser) and `/help` for the full list. Start a line with `!` to run a shell command. Ctrl-C stops a running run and keeps you in the session; press it twice at the prompt (or type `/exit`) to leave.
+This opens an interactive session in your project folder. Type what you want and watch every agent's steps live. Afterwards, just keep typing: the next message continues the same work. Useful commands inside it: `/diff` (see the changes), `/merge` (keep them), `/new` (start fresh), `/settings` and `/preset` (menus), `/runs`, `/agents`, `/doctor`, `/test <command>`, `/web` (jump to the browser) and `/help` for the full list. Change project with `cd <folder>` (or `/projects`, then `/cd 3`). Commands like `git status`, `npm test` or `ls` run as typed; start a line with `!` to force a shell command. Ctrl-C stops a running run and keeps you in the session; press it twice at the prompt (or type `/exit`) to leave.
 
 For a single one-off run without a session: `tandemrun run "Add a search box to the header"`.
 

@@ -1,7 +1,7 @@
 {
   "name": "tandemrun",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Tandemrun: one prompt, a team of coding agents.",
   "type": "module",
   "workspaces": [
@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @tandemrun/web",
-    "test": "node --test packages/core/test/*.test.ts packages/daemon/test/*.test.ts packages/web/test/*.test.ts",
+    "test": "node --test packages/core/test/*.test.ts packages/cli/test/*.test.ts packages/daemon/test/*.test.ts packages/web/test/*.test.ts",
     "tandemrun": "node packages/cli/src/index.ts",
     "build:package": "node scripts/build-package.mjs",
     "smoke:package": "node scripts/smoke-package.mjs"

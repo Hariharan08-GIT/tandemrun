@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startShell } from './shell.ts';
+import { agentc, box, c, clip, frameNo, out, hints, sessionHints, spin, spinner, tilde } from './ui.ts';
 import { parseArgs } from 'node:util';
 import {
   loadRegistry, detectAll, mergeRun, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
@@ -30,7 +31,6 @@ async function shutdown(code: number) {
   process.exit(code);
 }
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { console.error(c.dim('\ninterrupted — stopping')); void shutdown(130); });
-const c = { dim: (s: string) => `\x1b[2m${s}\x1b[0m`, b: (s: string) => `\x1b[1m${s}\x1b[0m`, ok: (s: string) => `\x1b[32m${s}\x1b[0m`, bad: (s: string) => `\x1b[31m${s}\x1b[0m` };
 
 const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, AGY and Codex
 
@@ -87,38 +87,81 @@ async function cmdPing(all: boolean) {
 }
 
 const fmtS = (ms: number) => (ms / 1000).toFixed(1) + 's';
+const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+const AGENT_HEX: Record<string, string> = { claude: '#f08c68', codex: '#5fb4ff', agy: '#b69bff' };
+/** Live "lanes": one track per agent. The filled part is finished steps; a glow runs along the rest while it works. */
+interface Lane { total: number; done: number; active: Map<string, { label: string; t0: number }> }
+const lanes = new Map<string, Lane>();
+let headNote = '';
+const agentOf = (slot: string) => slot.split(':')[0]!;
+function lanesView(): string[] {
+  const rows: string[] = [];
+  if (headNote) rows.push(`  ${spinner()} ${headNote}`);
+  const f = frameNo(); const W = 26;
+  for (const [agent, L] of lanes) {
+    const working = L.active.size > 0;
+    const hex = AGENT_HEX[agent] ?? '#8a8a94';
+    const col = (s: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[38;2;${parseInt(hex.slice(1, 3), 16)};${parseInt(hex.slice(3, 5), 16)};${parseInt(hex.slice(5, 7), 16)}m${s}\x1b[39m` : s);
+    const filled = L.total ? Math.round((L.done / L.total) * W) : 0;
+    const rest = Math.max(1, W - filled); const pos = filled + (Math.floor(f / 1.4) % rest);
+    let track = '';
+    for (let i = 0; i < W; i++) {
+      if (i < filled) track += col('━');
+      else if (working && i === pos) track += col('●');
+      else if (working && Math.abs(i - pos) === 1) track += col('╸');
+      else track += c.dim('·');
+    }
+    const [id, a] = [...L.active.entries()].pop() ?? ['', undefined];
+    const what = a ? `${c.dim(id)} ${a.label || 'working'} ${c.dim(Math.round((Date.now() - a.t0) / 1000) + 's' + (L.active.size > 1 ? ` +${L.active.size - 1}` : ''))}` : L.done >= L.total && L.total ? c.ok('done') : c.dim('waiting');
+    rows.push(`  ${agentc(agent.padEnd(7))} ${track} ${c.dim(`${L.done}/${L.total}`)}  ${what}`);
+  }
+  return rows;
+}
 
 function render(e: RunEvent): void {
   switch (e.kind) {
-    case 'run_started': console.log(c.dim(`run ${e.runId}  branch ${e.branch}`)); break;
-    case 'setup': console.log(`${e.ok ? c.ok('✔') : c.bad('✘')} dependencies ${e.ok ? 'installed' : 'failed to install (continuing)'} ${c.dim('(' + e.cmd + ')')}`); break;
-    case 'planning': console.log(`${c.b('head')} (${e.head}) is planning…`); break;
+    case 'run_started': lanes.clear(); headNote = ''; out(c.dim(`run ${e.runId} · branch ${e.branch}`)); break;
+    case 'setup': out(`${e.ok ? c.ok('✔') : c.bad('✘')} dependencies ${e.ok ? 'installed' : 'failed to install (continuing)'} ${c.dim('(' + e.cmd + ')')}`); break;
+    case 'planning': headNote = `${c.b('head')} ${agentc(e.head)} is planning the work…`; spin.set(lanesView); break;
     case 'plan':
-      console.log(`${c.b('plan')}${e.source === 'fallback' ? c.bad(' (fallback: head gave no valid plan)') : ''}${e.note ? c.dim('  ' + e.note) : ''}`);
-      for (const s of e.steps) console.log(`  ${s.id.padEnd(4)} ${s.agent.padEnd(7)} ${s.mode === 'write' ? 'WRITE' : 'read '} ${c.dim(s.goal.replace(/\s+/g, ' ').slice(0, 80))}${s.needs.length ? c.dim('  ← ' + s.needs.join(',')) : ''}`);
+      headNote = ''; lanes.clear();
+      for (const st of e.steps) { const l = lanes.get(st.agent) ?? { total: 0, done: 0, active: new Map() }; l.total++; lanes.set(st.agent, l); }
+      spin.stop();
+      out(`\n${c.accent('◆')} ${c.b('Plan')} ${c.dim(`${e.steps.length} step${e.steps.length === 1 ? '' : 's'}`)}${e.source === 'fallback' ? c.bad('  fallback: the head gave no valid plan') : ''}${e.note ? c.dim('  ' + oneLine(e.note)) : ''}`);
+      for (const s of e.steps) out(`  ${c.dim(s.id.padEnd(3))} ${agentc(s.agent.padEnd(7))} ${s.mode === 'write' ? c.warn('edit') : c.dim('read')}  ${clip(oneLine(s.goal), 70)}${s.needs.length ? c.dim('  after ' + s.needs.join(', ')) : ''}`);
+      out();
       break;
-    case 'awaiting_approval': break;
-    case 'cancelled': console.log(c.bad(`cancelled: ${e.reason}`)); break;
-    case 'step_waiting': console.log(c.dim(`  ${e.id}: waiting for a free ${e.agent} slot…`)); break;
-    case 'step_started': console.log(`▶ ${e.id} → ${e.slot}${e.mode === 'write' ? c.dim(' (editing in worktree)') : ''}`); break;
-    case 'step_failover': console.log(c.dim(`  ${e.id}: ${e.from} ${e.reason}, trying the next account…`)); break;
-    case 'step_activity': console.log(c.dim(`    · ${e.id} ${e.agent}: ${e.label}`)); break;
+    case 'awaiting_approval': spin.stop(); break;
+    case 'cancelled': spin.stop(); out(c.bad(`cancelled: ${e.reason}`)); break;
+    case 'step_waiting': out(c.dim(`  ${e.id} is waiting for a free ${e.agent} account…`)); break;
+    case 'step_started': {
+      const l = lanes.get(agentOf(e.slot)) ?? { total: 1, done: 0, active: new Map() }; lanes.set(agentOf(e.slot), l); l.active.set(e.id, { label: '', t0: Date.now() });
+      out(`${c.accent('▸')} ${c.dim(e.id)} ${agentc(e.slot)}${e.mode === 'write' ? c.dim('  editing in an isolated worktree') : ''}`);
+      spin.set(lanesView); break;
+    }
+    case 'step_failover': out(c.warn(`  ${e.id}: ${e.from} ${e.reason}, trying the next account…`)); break;
+    case 'step_activity': { const a = lanes.get(agentOf(e.agent))?.active.get(e.id); if (a) a.label = e.label; out(c.dim(`    ┊ ${e.label}`)); break; }
     case 'step_say': break; // narration is for the browser view; the terminal shows actions
-    case 'step_heartbeat': console.log(c.dim(`  … ${e.id} (${e.agent}) working ${e.elapsedSec}s${e.idleSec > 60 ? `, quiet for ${e.idleSec}s` : ''}`)); break;
-    case 'step_finished':
-      console.log(`${e.ok ? c.ok('✔') : c.bad('✘')} ${e.id} ${e.status} (${fmtS(e.durationMs)})${e.ok ? '' : c.dim('  ' + e.summary.split('\n')[0]!.slice(0, 100))}`); break;
-    case 'verify': console.log(`${e.ok ? c.ok('✔') : c.bad('✘')} tests ${e.ok ? 'passed' : 'FAILED'} ${c.dim('(' + e.cmd + ')')}`); break;
-    case 'deciding': console.log(`${c.b('head')} is deciding what to do next…`); break;
-    case 'decision': console.log(`${c.b('head')} → ${e.action}${e.by === 'kernel' ? c.dim(' (clean run)') : ''}: ${c.dim(e.reason.slice(0, 120))}`); break;
-    case 'merged': console.log(`${c.ok('✔')} merged into your project (${e.into})`); break;
-    case 'merge_skipped': console.log(c.dim(`  not merged automatically: ${e.reason}`)); break;
-    case 'run_finished': break;
+    case 'step_heartbeat': if (e.idleSec > 60) out(c.warn(`  ${e.id} (${e.agent}) has been quiet for ${e.idleSec}s`)); break;
+    case 'step_finished': {
+      let who = e.id;
+      for (const [agent, l] of lanes) if (l.active.delete(e.id)) { l.done++; who = agent; }
+      out(`${e.ok ? c.ok('✔') : c.bad('✘')} ${c.dim(e.id)} ${agentc(who)} ${e.ok ? 'done' : e.status} ${c.dim(fmtS(e.durationMs))}${e.ok ? '' : c.dim('  ' + clip(plain(e.summary.split('\n')[0]!), 90))}`);
+      break;
+    }
+    case 'verify': out(`${e.ok ? c.ok('✔') : c.bad('✘')} tests ${e.ok ? 'passed' : c.bad('failed')} ${c.dim('(' + e.cmd + ')')}`); break;
+    case 'deciding': headNote = `${c.b('head')} is deciding what to do next…`; spin.set(lanesView); break;
+    case 'decision': headNote = ''; spin.stop(); out(`${c.accent('◆')} ${c.b('Head')} ${c.dim('→')} ${e.action}${e.by === 'kernel' ? c.dim(' (clean run)') : ''} ${c.dim('· ' + clip(oneLine(e.reason), 110))}`); break;
+    case 'merged': out(`${c.ok('✔')} merged into your project ${c.dim('(' + e.into + ')')}`); break;
+    case 'merge_skipped': out(c.dim(`  not merged automatically: ${e.reason}`)); break;
+    case 'run_finished': spin.stop(); break;
   }
 }
 
 async function confirm(plan: { steps: unknown[] }): Promise<boolean> {
   if (!process.stdin.isTTY) { console.log(c.bad('autonomy is "approve" but there is no terminal to ask; declining.')); return false; }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
+  spin.stop();
   const a = (await rl.question(`\nRun this plan (${plan.steps.length} steps)? [y/N] `)).trim().toLowerCase();
   rl.close();
   return a === 'y' || a === 'yes';
@@ -145,20 +188,17 @@ async function execRun(task: string, repo: string, test: string | undefined, x: 
     console.log(c.dim(`autonomy: ${rs.cfg.autonomy}; tests: ${rs.testCmd ?? 'none found'}${src}; agents work in an isolated git worktree, never on your checkout.\n`));
     const report = await runTask(rs.cfg, { task, repoDir: st.root!, testCmd: rs.testCmd, setupCmd: rs.setupCmd, fromBranch: x.fromBranch, context: x.context },
       { slots, store, adapters: reg.adapters, onEvent: render, approve: x.approve ?? confirm, signal: x.signal });
-    console.log(`\n${report.ok ? c.ok('RESULT: ready for your review') : c.bad('RESULT: needs attention')}  ${c.dim(report.reason)}`);
-    for (const s of report.steps) console.log(`  ${s.status === 'done' ? c.ok('✔') : c.bad('✘')} ${s.id.padEnd(4)} ${(s.slot ?? s.agent).padEnd(8)} ${s.mode === 'write' ? 'write' : 'read '} ${c.dim(plain(s.summary.split('\n')[0]!).slice(0, 80))}`);
-    if (report.merged) {
-      console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
-      console.log(`  ${c.ok('merged')} into ${report.merged.into}: the files are in ${c.b(st.root!)}`);
-    } else if (!report.cancelled) {
-      console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
-      console.log(`  branch:        ${report.branch}   (one commit per write step)`);
-      console.log(`  review it:     git diff ${report.base.slice(0, 8)} ${report.branch}`);
-      console.log(`  merge it:      tandemrun merge ${report.id}`);
-    }
-    console.log(`  details:       tandemrun show ${report.id}`);
+    spin.stop();
+    const lines: string[] = [c.dim(plain(report.reason))];
+    for (const s of report.steps) lines.push(`${s.status === 'done' ? c.ok('✔') : c.bad('✘')} ${c.dim(s.id.padEnd(3))} ${agentc((s.slot ?? s.agent).padEnd(8))} ${c.dim(s.mode === 'write' ? 'edit' : 'read')}  ${clip(plain(s.summary.split('\n')[0]!), 62)}`);
+    lines.push('');
+    lines.push(`${c.dim('files changed')}  ${report.changedFiles.join(', ') || c.dim('(none)')}`);
+    if (report.merged) lines.push(`${c.ok('merged')} into ${report.merged.into}: the files are in ${c.b(tilde(st.root!))}`);
+    else if (!report.cancelled) { lines.push(`${c.dim('branch       ')}  ${report.branch}`); lines.push(`${c.dim('keep it      ')}  tandemrun merge ${report.id}`); }
+    lines.push(`${c.dim('details      ')}  tandemrun show ${report.id}`);
+    console.log('\n' + box(lines.map(hints), { title: report.ok ? c.ok('✔ Ready for your review') : report.cancelled ? c.warn('■ Stopped') : c.bad('✘ Needs attention'), tone: report.ok ? c.ok : report.cancelled ? c.warn : c.bad, width: Math.min(100, process.stdout.columns ? process.stdout.columns - 2 : 100) }));
     return report;
-  } finally { store.close(); }
+  } finally { spin.stop(); store.close(); }
 }
 
 async function cmdRun(task: string, repo: string, test?: string) {
@@ -223,7 +263,7 @@ async function cmdPool(sub?: string, slotId?: string) {
 
 async function cmdStart() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) { console.log(HELP); return; }
-  await startShell({ c, version: ownVersion(), execRun, switchToWeb: () => { setConfig({ ui: 'web' }); return cmdWeb(true); }, cleanups });
+  await startShell({ version: ownVersion(), execRun, switchToWeb: () => { setConfig({ ui: 'web' }); return cmdWeb(true); }, cleanups });
 }
 
 const API_PORT = 4317, WEB_PORT = 4318;
@@ -516,6 +556,7 @@ function cmdService(sub: string | undefined, dir: string | undefined, dry: boole
 const SERVICE_NAME_CLI = 'tandemrun';
 
 async function main() {
+  if (process.env.TANDEMRUN_SHELL) sessionHints();
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: { version: { type: 'boolean', short: 'v' }, dir: { type: 'string' }, command: { type: 'string' }, 'dry-run': { type: 'boolean' }, full: { type: 'boolean' }, agent: { type: 'string' }, ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },

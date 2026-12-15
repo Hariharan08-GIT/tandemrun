@@ -15,6 +15,13 @@ export interface Check { id: string; status: CheckStatus; title: string; detail:
 export interface DoctorInput { registry: Registry; slots: Partial<Record<AgentId, Slot[]>>; store?: Store }
 
 /** Everything a new user needs to know before their first run, with a concrete fix for each problem. */
+/** Where to get each built-in agent, shown when one is missing. */
+const INSTALL_HINT: Record<string, string> = {
+  claude: 'Optional. npm install -g @anthropic-ai/claude-code, then run `claude` once to sign in.',
+  codex: 'Optional. npm install -g @openai/codex, then run `codex` once to sign in.',
+  agy: 'Optional. Install AGY (add the agy-account wrapper to use several accounts), then run it once to sign in.',
+};
+
 export function runDoctor(input: DoctorInput): { checks: Check[]; ready: boolean } {
   const checks: Check[] = [];
   const add = (c: Check) => checks.push(c);
@@ -38,11 +45,11 @@ export function runDoctor(input: DoctorInput): { checks: Check[]; ready: boolean
   for (const id of ids) {
     const a = reg.adapters[id]!; const n = input.slots[id]?.length ?? 0;
     add(n ? { id: `agent:${id}`, status: 'ok', title: `${a.meta.label}${a.meta.custom ? ' (custom)' : ''}`, detail: n > 1 ? `${n} accounts` : 'installed' }
-      : { id: `agent:${id}`, status: a.meta.custom ? 'warn' : 'info', title: `${a.meta.label}${a.meta.custom ? ' (custom)' : ''} not found`, detail: 'Not installed (or not on PATH).', fix: a.meta.custom ? `Check that "${id}.json" has the right "detect" executable.` : 'Optional. Install it to add it to your team.' });
+      : { id: `agent:${id}`, status: a.meta.custom ? 'warn' : 'info', title: `${a.meta.label}${a.meta.custom ? ' (custom)' : ''} not found`, detail: 'Not installed (or not on PATH).', fix: a.meta.custom ? `Check that "${id}.json" has the right "detect" executable.` : (INSTALL_HINT[id] ?? 'Optional. Install it to add it to your team.') });
   }
   for (const e of reg.errors) add({ id: `plugin:${e.file}`, status: 'warn', title: `Custom agent file ignored: ${e.file}`, detail: e.error, fix: `Edit ${join(pluginDir(), e.file)} or remove it (tandemrun agent remove).` });
 
-  if (!installed.length) add({ id: 'agents', status: 'fail', title: 'No coding agents found', detail: 'Tandemrun coordinates agents you already have.', fix: 'Install at least one: Claude Code, Codex or AGY, or describe your own in a JSON file (docs/agents.md).' });
+  if (!installed.length) add({ id: 'agents', status: 'fail', title: 'No coding agents found', detail: 'Tandemrun coordinates agents you already have.', fix: 'Install at least one and sign in once by running it: Claude Code (npm install -g @anthropic-ai/claude-code), Codex (npm install -g @openai/codex) or AGY. Or describe your own agent in a JSON file (docs/agents.md). Tandemrun notices new installs by itself.' });
   else if (!installed.some((a) => reg.adapters[a]!.meta.canRead)) add({ id: 'head', status: 'fail', title: 'No agent can plan', detail: 'The planner runs read-only, and every installed agent is edit-only.', fix: 'Install an agent that supports a read-only mode.' });
   else if (installed.length === 1) add({ id: 'team', status: 'info', title: 'A team of one', detail: 'It works with a single agent; adding a second lets them cross-check each other.' });
 

@@ -69,7 +69,7 @@ export default function Home() {
         <p className="lede">Describe it in plain words. A team of coding agents plans it, builds it, checks it, and hands you the finished work to review.</p>
 
         {offline && <div className="banner bad" role="alert"><span><b>Tandemrun isn’t running.</b> {offline}</span></div>}
-        {noAgents && <div className="banner warn"><span><b>No coding agents found.</b> Install Claude Code, Codex or AGY, then reload.</span></div>}
+        {noAgents && <div className="banner warn"><span><b>No coding agents found.</b> Install Claude Code, Codex or AGY and sign in once. This page notices by itself within a few seconds.</span></div>}
 
         {showOnboarding && (
           <div className="card stack" style={{ gap: 16, borderColor: ready === false ? 'var(--warn-line)' : undefined }}>

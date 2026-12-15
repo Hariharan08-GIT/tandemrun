@@ -60,6 +60,15 @@ export async function startDaemon(o: DaemonOptions = {}) {
     pool = new SlotPool(slots, store);
   };
   await refreshAgents();
+  // Notice agents installed (or removed) while we are running, so nobody has to restart or "reload" anything.
+  let lastDetect = Date.now();
+  const redetect = async () => {
+    if (o.engine?.slots || active.size || Date.now() - lastDetect < 4000) return;
+    lastDetect = Date.now();
+    const det = Object.fromEntries((await detectAll(adapters())).map((d) => [d.agent, d.slots])) as Partial<Record<AgentId, Slot[]>>;
+    const ids = (x: Partial<Record<AgentId, Slot[]>>) => JSON.stringify(Object.entries(x).map(([k, v]) => [k, (v ?? []).map((sl) => sl.id)]).sort());
+    if (ids(det) !== ids(slots)) { slots = det; pool = new SlotPool(slots, store); }
+  };
   /** Saved settings plus an entry for every known agent (custom agents have no saved entry until configured). */
   const cfgNow = () => withAgents(loadConfig(), adapters());
   const known = () => ({ ids: Object.keys(adapters()), efforts: Object.fromEntries(Object.values(adapters()).map((a) => [a.id, a.meta.efforts])) });
@@ -140,11 +149,12 @@ export async function startDaemon(o: DaemonOptions = {}) {
 
     if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true });
     if (m === 'GET' && p === '/api/state') {
+      await redetect();
       const cfg = cfgNow();
       return send(res, 200, { config: cfg, preset: matchingPreset(cfg, known().efforts), agents: agentsView(), agentErrors: registry.errors, agentsDir: pluginDir(), defaultRepo, activeRuns: [...active.keys()] });
     }
 
-    if (m === 'GET' && p === '/api/doctor') return send(res, 200, runDoctor({ registry: { ...registry, adapters: adapters(), ids: () => Object.keys(adapters()) }, slots, store }));
+    if (m === 'GET' && p === '/api/doctor') { await redetect(); return send(res, 200, runDoctor({ registry: { ...registry, adapters: adapters(), ids: () => Object.keys(adapters()) }, slots, store })); }
     if (m === 'POST' && p === '/api/doctor/ping') {
       const b = await readJson(req);
       const reg = { ...registry, adapters: adapters(), ids: () => Object.keys(adapters()) };

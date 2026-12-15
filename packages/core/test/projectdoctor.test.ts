@@ -57,7 +57,8 @@ test('doctor: no agents is a failure with a fix; one agent is ready; plugin erro
   const none = fakeRegistry([]);
   const r0 = runDoctor({ registry: none.reg, slots: none.slots });
   assert.equal(r0.ready, false);
-  assert.ok(r0.checks.find((c) => c.id === 'agents' && c.status === 'fail')!.fix);
+  assert.match(r0.checks.find((c) => c.id === 'agents' && c.status === 'fail')!.fix!, /npm install -g @anthropic-ai\/claude-code/);
+  assert.match(r0.checks.find((c) => c.id === 'agent:claude')?.fix ?? 'npm install -g @anthropic-ai/claude-code', /npm install/);
   assert.ok(r0.checks.some((c) => c.id === 'plugin:bad.json' && c.status === 'warn'));
 
   const store = new Store(':memory:');

@@ -2,6 +2,19 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.6.0] - 2026-12-15
+
+### Added
+- **A new look for the terminal session.** A gradient ASCII logo, a project panel, a bordered input box (context on the top edge), and live "lanes" while a run is going: one track per agent that fills as its steps finish, with a glow running along it while it works. Results arrive in a coloured box. Each agent keeps its own colour everywhere. Everything falls back to plain text when output is not a terminal or `NO_COLOR` is set.
+- **Run real commands from the session.** `git status`, `npm test`, `ls`, `docker ps` and similar typed as-is run in your project folder (so does anything starting with `!`). Words that are also plain English (make, test, find, code…) are still treated as requests. `cd`, `exit` and `quit` work without a slash.
+- **Change folders and projects.** `cd <path>` / `/cd` (with `~`, `..`, `-`, Tab completion), `/projects` lists git projects nearby so `/cd 3` opens one, and `/setup` makes a plain folder a git project (and refuses a folder that contains other projects).
+- **Menus for settings.** `/settings`, `/preset` and `/ui` with no arguments show numbered menus instead of usage text.
+- A friendly explanation, with install commands, when no coding agent is found (terminal and `doctor`); the browser interface now notices agents installed while it is running, without a restart.
+- Contributor documentation: a rewritten `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, code owners, Dependabot, CodeQL and dependency-review workflows, and tests for the terminal interface (including the no-agents case).
+
+### Fixed
+- Commands run inside the session (`/ui`, `/config`…) no longer tell you to "run tandemrun …": hints say `/ui …`.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

@@ -55,7 +55,7 @@ const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, A
   tandemrun presets               list presets  |  tandemrun preset <fast|balanced|thorough>  apply one
   tandemrun config                show settings
   tandemrun config <key> <value>  set one. Keys:
-      head | research | build | review | autonomy | automerge (never|new|always) | verbosity (quiet|normal|detailed|full) | timeout | parallel | rounds | stall | calibration (on/off)
+      head | research | build | review | autonomy | automerge (never|new|always) | verbosity (quiet|normal|detailed|full) | design (on|off) | timeout | parallel | rounds | stall | calibration (on/off)
       model.<agent> | effort.<agent> | rules.global | rules.head | rules.<agent> | strength.<agent>
       (use "" to clear, e.g. tandemrun config model.claude "")
 
@@ -389,6 +389,7 @@ function configPatch(key: string, value: string): Record<string, unknown> {
     case 'autonomy': return { autonomy: value };
     case 'automerge': return { autoMerge: value };
     case 'verbosity': return { verbosity: value as Verbosity };
+    case 'design': return { designRouting: value === 'on' || value === 'true' };
     case 'timeout': return { stageTimeoutMin: n };
     case 'parallel': return { maxParallel: n };
     case 'rounds': return { maxRounds: n };

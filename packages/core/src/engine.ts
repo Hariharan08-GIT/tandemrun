@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { loadRegistry, withAgents } from './registry.ts';
 import { WRITE_RULES } from './prompts.ts';
+import { DESIGN_REVIEW, DESIGN_RULES, isUiStep, routeDesign } from './design.ts';
 import { agentSettings, dataDir, type TandemrunConfig } from './config.ts';
 import {
   decisionPrompt, extractJson, fallbackPlan, houseRules, planPrompt, repairPrompt, validateDecision, validatePlan,
@@ -215,19 +216,22 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
     const def = s.def;
     const needed = def.needs.map((n) => steps.get(n)!);
     const sawWrite = needed.some((n) => n.mode === 'write');
+    const ui = cfg.designRouting !== false && isUiStep(def.goal, goal);
+    const uiReview = ui && def.mode === 'read' && sawWrite;
     const ctx = needed.map((n) => `--- output of ${n.id} (${n.agent}) ---\n${clip(n.text || n.summary, 3000)}`).join('\n\n');
     const prompt = [
       `You are step "${def.id}" in a team of coding agents working on a git repository (your current directory).`,
       def.mode === 'read'
         ? 'Do NOT modify any files. Inspect, research or review only.'
-        : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.\n' + WRITE_RULES,
+        : (ui ? 'You may edit files in the current directory only. Do not run destructive commands. When done, summarise what you built and the design direction you chose in <=120 words.\n' + DESIGN_RULES + '\n'
+          : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.\n') + WRITE_RULES,
       `OVERALL TASK: ${goal}`,
       houseRules(cfg, false, def.agent).trim(),
       `YOUR GOAL: ${def.goal}`,
       ctx && `CONTEXT FROM EARLIER STEPS:\n${ctx}`,
       def.mode === 'read' && sawWrite
         ? `CHANGES SO FAR (git diff):\n${currentDiff || '(none)'}\nTEST RESULT (run by the system): ${lastVerify ? (lastVerify.ok ? 'passed' : 'FAILED\n' + clip(lastVerify.out, 1500)) : 'not run'}\n` +
-          'Your reply MUST start with APPROVE or REQUEST_CHANGES on the first line, then short reasons.'
+          (uiReview ? DESIGN_REVIEW + '\n' : '') + 'Your reply MUST start with APPROVE or REQUEST_CHANGES on the first line, then short reasons.'
         : '',
     ].filter(Boolean).join('\n\n');
 
@@ -335,6 +339,8 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
     const scores = cfg.useCalibration ? store.getScores(cfg.agents) : undefined;
     let plan = await askHead<Plan>('plan', planPrompt(goal, cfg, available, listFiles(wt), scores, canRead), (raw) => validatePlan(raw, rules));
     if (!plan) { plan = fallbackPlan(goal, cfg, available, scores, canRead); planSource = 'fallback'; }
+    const routed = routeDesign(plan.steps, goal, cfg, available, canRead);
+    if (routed.moved.length) plan = { ...plan, steps: routed.steps, note: `interface work (${routed.moved.join(', ')}) goes to ${routed.steps.find((x) => x.id === routed.moved[0])!.agent} for design quality` };
     if (aborted()) { emit({ kind: 'cancelled', reason: 'stopped by user' }); return finish(false, 'stopped by user', true); }
     emit({ kind: 'plan', source: planSource, note: plan.note, steps: plan.steps });
 
@@ -384,7 +390,7 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
 
       if (decision.action === 'add_steps') {
         if (round >= cfg.maxRounds) return finish(false, `still failing after ${cfg.maxRounds} rounds of fixes`);
-        addSteps(decision.steps, round + 1);
+        addSteps(routeDesign(decision.steps, goal, cfg, available, canRead).steps, round + 1);
         continue;
       }
       // The kernel has the final word: the head cannot declare success over failing tests or no changes.

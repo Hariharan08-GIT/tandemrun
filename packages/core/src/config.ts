@@ -72,6 +72,8 @@ export interface TandemrunConfig {
   useCalibration: boolean;
   /** Colour theme for the terminal and the browser: a name from theme.ts, "terminal", "system", "omarchy", or a #rrggbb accent. Empty = not chosen yet (the first run asks). */
   theme: string;
+  /** Give interface work (and its review) to the agent best at design, and hold it to a design brief. */
+  designRouting: boolean;
   /** How much of what the agents do and say is shown while a run goes: quiet, normal, detailed or full. */
   verbosity: Verbosity;
   /** Folders you have said agents may work in (and everything inside them). */
@@ -101,6 +103,7 @@ export const DEFAULTS: TandemrunConfig = {
   useCalibration: true,
   theme: '',
   verbosity: 'detailed',
+  designRouting: true,
   trusted: [],
   requireTrust: true,
 };
@@ -178,6 +181,7 @@ export function validateConfigPatch(raw: unknown, current: TandemrunConfig, know
         case 'head': if (!known.ids.includes(r.head as string)) throw new Error('unknown head agent'); out.head = r.head as AgentId; break;
         case 'autonomy': if (r.autonomy !== 'unattended' && r.autonomy !== 'approve') throw new Error('autonomy must be "unattended" or "approve"'); out.autonomy = r.autonomy; break;
         case 'autoMerge': if (r.autoMerge !== 'never' && r.autoMerge !== 'new' && r.autoMerge !== 'always') throw new Error('autoMerge must be "never", "new" or "always"'); out.autoMerge = r.autoMerge; break;
+        case 'designRouting': if (typeof r.designRouting !== 'boolean') throw new Error('designRouting must be true or false'); out.designRouting = r.designRouting; break;
         case 'verbosity': if (!isVerbosity(r.verbosity)) throw new Error('verbosity must be "quiet", "normal", "detailed" or "full"'); out.verbosity = r.verbosity; break;
         case 'roles': {
           const ro = r.roles as Record<string, unknown>;

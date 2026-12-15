@@ -1,6 +1,7 @@
 import type { AccessMode, AgentId } from './types.ts';
 import type { TandemrunConfig } from './config.ts';
 import type { AgentScores } from './store.ts';
+import { designAgent, isUiText } from './design.ts';
 
 export interface PlanStep {
   id: string;
@@ -133,7 +134,8 @@ export function measuredLine(agent: AgentId, scores?: Scores): string {
 
 /** Used when the head cannot produce a valid plan: the Phase 0 research -> build -> review shape. */
 export function fallbackPlan(task: string, cfg: TandemrunConfig, available: AgentId[], scores?: Scores, canRead?: (a: AgentId) => boolean): Plan {
-  const pick = (role: 'research' | 'build' | 'review'): AgentId => bestAgent(role, cfg, available, scores, canRead);
+  const ui = cfg.designRouting !== false && isUiText(task);
+  const pick = (role: 'research' | 'build' | 'review'): AgentId => (ui && role !== 'research' && available.includes(designAgent(cfg, available)) ? designAgent(cfg, available) : bestAgent(role, cfg, available, scores, canRead));
   return {
     note: 'fallback plan (head could not produce a valid one)',
     steps: [
@@ -157,6 +159,7 @@ RULES
 - 2 to 6 steps. Step ids are s1, s2, ... "needs" lists EARLIER step ids whose output the step receives.
 - mode "read" = inspect/research/review only (these may run in parallel). mode "write" = edit files (these run one at a time).
 - Give each step to the agent best suited to it. Give UI/frontend and review steps to yourself (${cfg.head}) when available.
+- For interface work, the step's goal must state the look and feel wanted (mood, audience, style direction, what the page or screen is for), not only the features, so the builder can make design choices. Do not ask for "simple" or "basic" unless the user did.
 - Include at least one "write" step and finish with a "read" review step that must answer APPROVE or REQUEST_CHANGES first.
 - Do NOT put shell commands to run in the plan; the system runs the project's tests itself.
 ${cfg.useCalibration ? '- Where a "measured here" line exists, it is real data from this machine: prefer the agent that scored higher for that kind of work, even over the descriptions above.\n' : ''}${houseRules(cfg, true)}

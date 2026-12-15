@@ -233,8 +233,9 @@ function cmdMerge(idArg?: string) {
   if (run.status === 'merged') { console.log('Already merged.'); store.close(); return; }
   if (!['done', 'failed', 'cancelled', 'interrupted'].includes(run.status)) { console.error(c.bad(`This run is ${run.status}; wait until it has finished.`)); process.exit(2); }
   try {
-    const { into } = mergeRun(run);
+    const { into, commit } = mergeRun(run);
     store.setRunStatus(run.id, 'merged');
+    store.addEvent(run.id, 'merged', { kind: 'merged', into, auto: false, commit });
     console.log(`${c.ok('✔')} merged into ${c.b(into)}: the files are in ${c.b(run.repo)}`);
   } catch (e) {
     console.error(c.bad((e as Error).message)); store.close(); process.exit(1);

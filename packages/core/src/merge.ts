@@ -24,7 +24,7 @@ export function isEmptyBase(repo: string, base: string): boolean {
  * Merge the run's branch into the branch the project is on, then remove the run's worktree and branch.
  * Refuses (and changes nothing) if the project has uncommitted changes, is detached, or the merge conflicts.
  */
-export function mergeRun(run: MergeTarget): { into: string } {
+export function mergeRun(run: MergeTarget): { into: string; commit: string } {
   const st = repoStatus(run.repo);
   if (st.dirty) throw new MergeError('dirty', 'Your project has uncommitted changes. Commit or stash them, then merge.');
   if (!st.branch || st.branch === 'HEAD') throw new MergeError('detached', 'Your project is not on a branch.');
@@ -37,5 +37,5 @@ export function mergeRun(run: MergeTarget): { into: string } {
     throw new MergeError('conflict', 'The changes conflict with your current code, so nothing was merged. The branch is kept: ' + run.branch);
   }
   try { removeWorktree({ path: run.worktree, branch: run.branch, repo: run.repo, base: run.base ?? '' }, false); git(run.repo, 'branch', '-d', run.branch); } catch { /* cleanup is best effort */ }
-  return { into: st.branch };
+  return { into: st.branch, commit: git(run.repo, 'rev-parse', 'HEAD') };
 }

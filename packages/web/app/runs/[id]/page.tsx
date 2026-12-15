@@ -45,8 +45,8 @@ export default function RunPage() {
   const canReview = !!run && ['done', 'failed', 'cancelled', 'interrupted'].includes(run.status);
 
   useEffect(() => {
-    if (canReview && !diff) api.diff(id).then(setDiff, () => {});
-  }, [canReview, diff, id]);
+    if ((canReview || run?.status === 'merged') && !diff) api.diff(id).then(setDiff, () => {});
+  }, [canReview, run?.status, diff, id]);
 
   async function act(name: string, fn: () => Promise<unknown>, ok: string) {
     setActing(name);
@@ -148,11 +148,11 @@ export default function RunPage() {
         <section className="card"><h2>Test Output</h2><div className="mono muted" style={{ marginTop: 6 }}>{st.verify.cmd}</div><pre className="out">{st.verify.output}</pre></section>
       )}
 
-      {canReview && diff && (
+      {(canReview || run.status === 'merged') && diff && (
         <section aria-labelledby="diff-h">
-          <h2 id="diff-h" style={{ marginBottom: 14 }}>What Changed</h2>
+          <h2 id="diff-h" style={{ marginBottom: 14 }}>{run.status === 'merged' ? 'What Was Merged' : 'What Changed'}</h2>
           <div className="card pad0"><DiffView diff={diff.diff} truncated={diff.truncated} /></div>
-          <p className="faint mono" style={{ marginTop: 12 }}>branch {run.branch} · merge yourself: tandemrun merge {run.id}</p>
+          {run.status !== 'merged' && <p className="faint mono" style={{ marginTop: 12 }}>branch {run.branch} · merge yourself: tandemrun merge {run.id}</p>}
         </section>
       )}
 

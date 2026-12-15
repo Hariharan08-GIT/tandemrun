@@ -38,7 +38,7 @@ export type RunEvent =
   | { kind: 'deciding'; round: number }
   | { kind: 'decision'; round: number; action: Decision['action']; reason: string; by: 'head' | 'kernel' }
   /** The finished work was merged into the project automatically. */
-  | { kind: 'merged'; into: string; auto: true }
+  | { kind: 'merged'; into: string; auto: boolean; commit?: string }
   | { kind: 'merge_skipped'; reason: string }
   | { kind: 'run_finished'; ok: boolean; reason: string };
 
@@ -132,9 +132,9 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
     const policy = cfg.autoMerge ?? 'new';
     if (ok && !cancelled && changedFiles(wt).length > 0 && (policy === 'always' || (policy === 'new' && isEmptyBase(wt.repo, wt.base)))) {
       try {
-        const { into } = mergeRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path, base: wt.base });
+        const { into, commit } = mergeRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path, base: wt.base });
         store.setRunStatus(id, 'merged');
-        emit({ kind: 'merged', into, auto: true });
+        emit({ kind: 'merged', into, auto: true, commit });
         report.merged = { into };
       } catch (e) {
         emit({ kind: 'merge_skipped', reason: (e as Error).message });

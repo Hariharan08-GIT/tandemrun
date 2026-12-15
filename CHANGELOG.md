@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.7.1] - 2026-12-15
+
+### Fixed
+- **A merged run still shows what it changed.** The run page showed "—" for files changed (and no diff) once a run had been merged, because the run's branch is deleted after merging. It now reads the merge itself: the merge commit, the commit recorded when Tandemrun merged it, or (for older runs merged into brand-new projects) the newest commit made before the run finished. The section is titled "What Was Merged".
+- Merges done with `tandemrun merge` or the Merge button now record the merge commit too.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

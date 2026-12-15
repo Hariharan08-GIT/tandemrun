@@ -128,7 +128,11 @@ test('full flow: start run -> SSE stream -> diff -> merge into the user branch',
   assert.equal(readFileSync(join(repo, 'notes.txt'), 'utf8'), 'my own untracked scratch file', 'untracked files untouched');
   assert.equal(g('branch', '--list', 'tandemrun/*').trim(), '', 'branch cleaned up');
   assert.equal((await json(await call('GET', `/api/runs/${id}`))).run.status, 'merged');
-  assert.equal((await call('GET', `/api/runs/${id}/diff`)).status, 410);
+  // the branch is gone, but the page can still show what the merge brought in
+  const after = await json(await call('GET', `/api/runs/${id}/diff`));
+  assert.equal(after.merged, true);
+  assert.deepEqual(after.files, [{ status: 'A', path: 'feature.txt' }]);
+  assert.match(after.diff, /\+hello/);
 });
 
 test('discard removes the branch and worktree and leaves the project untouched', async () => {
@@ -136,6 +140,7 @@ test('discard removes the branch and worktree and leaves the project untouched',
   const { id } = await json(await call('POST', '/api/runs', { task: 't', repo }));
   const v = await waitRun(id, (x) => x.run.status === 'done');
   assert.equal((await call('POST', `/api/runs/${id}/discard`, {})).status, 200);
+  assert.equal((await call('GET', `/api/runs/${id}/diff`)).status, 410, 'a discarded run has nothing to show');
   assert.equal(g('branch', '--list', 'tandemrun/*').trim(), '');
   assert.equal(existsSync(v.run.worktree), false);
   assert.equal(existsSync(join(repo, 'feature.txt')), false);

@@ -291,14 +291,26 @@ export async function startDaemon(o: DaemonOptions = {}) {
 
     if ((g = p.match(/^\/api\/runs\/([\w-]+)\/diff$/)) && m === 'GET') {
       const run = mustRun(g[1]!);
-      if (!run.base || !['done', 'failed', 'cancelled', 'interrupted', 'running'].includes(run.status)) throw new HttpError(410, 'gone', 'This run has been merged or discarded.');
+      if (!run.base || run.status === 'discarded' || !['done', 'failed', 'cancelled', 'interrupted', 'running', 'merged'].includes(run.status)) throw new HttpError(410, 'gone', 'This run was discarded.');
       try {
-        const files = git(run.repo, 'diff', '--name-status', run.base, run.branch).split('\n').filter(Boolean).map((l) => { const [status, ...rest] = l.split('\t'); return { status: status!, path: rest.join('\t') }; });
-        let diff = git(run.repo, 'diff', '--no-color', run.base, run.branch);
+        // A merged run's branch is gone, so show what the merge brought in: the merge commit against its first parent
+        // (or, for a brand-new project that was fast-forwarded, the recorded commit against where the run started).
+        let from = run.base; let to = run.branch;
+        if (run.status === 'merged') {
+          const recorded = store.listEvents(run.id).find((e) => e.kind === 'merged')?.data?.commit as string | undefined;
+          let found = recorded || git(run.repo, 'log', '--all', '--format=%H', '-n1', '--fixed-strings', `--grep=Merge Tandemrun run ${run.id}`).trim();
+          // Older fast-forward merges (new projects) left no marker: take the newest commit made before the run finished.
+          if (!found && run.finishedAt) found = git(run.repo, 'rev-list', '-n1', `--before=${Math.floor(run.finishedAt / 1000) + 120}`, 'HEAD', `^${run.base}`).trim();
+          if (!found) throw new Error('no merge commit');
+          to = found;
+          if (git(run.repo, 'rev-list', '--parents', '-n1', found).trim().split(' ').length > 2) from = `${found}^1`;
+        }
+        const files = git(run.repo, 'diff', '--name-status', from, to).split('\n').filter(Boolean).map((l) => { const [status, ...rest] = l.split('\t'); return { status: status!, path: rest.join('\t') }; });
+        let diff = git(run.repo, 'diff', '--no-color', from, to);
         const truncated = diff.length > 400_000;
         if (truncated) diff = diff.slice(0, 400_000);
-        return send(res, 200, { files, diff, truncated, branch: run.branch, base: run.base });
-      } catch { throw new HttpError(410, 'gone', 'The branch for this run no longer exists.'); }
+        return send(res, 200, { files, diff, truncated, branch: run.branch, base: from, merged: run.status === 'merged' });
+      } catch { throw new HttpError(410, 'gone', run.status === 'merged' ? 'The merge for this run can no longer be found.' : 'The branch for this run no longer exists.'); }
     }
 
     if ((g = p.match(/^\/api\/runs\/([\w-]+)\/(cancel|approve|merge|discard)$/)) && m === 'POST') {
@@ -317,10 +329,11 @@ export async function startDaemon(o: DaemonOptions = {}) {
       }
       if (!['done', 'failed', 'cancelled', 'interrupted'].includes(run.status)) throw new HttpError(409, 'not_finished', 'The run is still in progress.');
       if (action === 'merge') {
-        let into: string;
-        try { ({ into } = mergeRun(run)); }
+        let into: string; let commit: string;
+        try { ({ into, commit } = mergeRun(run)); }
         catch (e) { if (e instanceof MergeError) throw new HttpError(409, e.code, e.message); throw e; }
         store.setRunStatus(run.id, 'merged');
+        store.addEvent(run.id, 'merged', { kind: 'merged', into, auto: false, commit });   // so the run page can still show what was merged
         return send(res, 200, { ok: true, into });
       }
       // discard

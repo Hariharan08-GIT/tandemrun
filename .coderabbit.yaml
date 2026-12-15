@@ -1,0 +1,20 @@
+# Used only if the CodeRabbit GitHub app is installed on this repository (free for public repos).
+language: en-US
+reviews:
+  profile: chill
+  high_level_summary: true
+  request_changes_workflow: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_instructions:
+    - path: packages/core/src/adapters/**
+      instructions: Never allow flags that disable an agent's permission checks (--dangerously-skip-permissions, --full-auto). Every value that reaches a command line must be validated.
+    - path: packages/daemon/src/**
+      instructions: The daemon listens on localhost only. Check origin and content-type handling, and that no request can run arbitrary commands or read outside a project.
+    - path: packages/core/src/merge.ts
+      instructions: Must never lose or overwrite a user's uncommitted work.
+    - path: "**/*.test.ts"
+      instructions: Tests must not touch the real HOME or the real Tandemrun data folder.
+chat:
+  auto_reply: true

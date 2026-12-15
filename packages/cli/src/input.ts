@@ -79,7 +79,7 @@ export function readLine(o: PromptOpts): Promise<string | null> {
     const shell = () => buf.startsWith('!');
 
     const render = (final = false) => {
-      const W = cols() - 1; const t = currentTheme();
+      const W = cols() - 2; const t = currentTheme();
       const tone = shell() ? paintWith(t.warn) : c.accent;
       items = final || dismissed === buf ? [] : o.suggest(buf);
       if (sel >= items.length) sel = Math.max(0, items.length - 1);
@@ -103,7 +103,8 @@ export function readLine(o: PromptOpts): Promise<string | null> {
         if (items.length > MAX_LIST) lines.push(c.dim(`    ${items.length} matches · ↑↓ to see more`));
       }
       const col = 5 + (cur - start);
-      out.write((drawn ? '\x1b[1A\r' : '') + '\x1b[J' + lines.map((l) => clip(l, W + 40)).join('\n') + `\x1b[${lines.length - 2}A\x1b[${col}G`);
+      // Line wrap is off while the box is drawn: a window resize can then never re-flow it and leave stray pieces behind.
+      out.write('\x1b[?7l' + (drawn ? '\x1b[1A\r' : '') + '\x1b[J' + lines.map((l) => clip(l, W + 1)).join('\n') + `\x1b[${lines.length - 2}A\x1b[${col}G` + '\x1b[?7h');
       drawn = true;
     };
 
@@ -188,11 +189,12 @@ export function select(title: string, all: Item[], o: SelectOpts = {}): Promise<
       if (l.length > max) lines.push(c.dim(`    ${l.length} items · ↑↓ to scroll`));
       lines.push('', c.dim('  ' + (o.footer ?? `↑↓ move · Enter choose · Esc cancel${filterable ? ' · type to filter' : ''}${all.length <= 9 ? ' · 1-' + all.length + ' to pick' : ''}`)));
       const W = cols() - 1;
-      out.write((drawn ? `\x1b[${drawn - 1}A\r` : '') + '\x1b[J' + lines.map((x) => clip(x, W)).join('\n'));
+      out.write('\x1b[?7l' + (drawn ? `\x1b[${drawn - 1}A\r` : '') + '\x1b[J' + lines.map((x) => clip(x, W)).join('\n') + '\x1b[?7h');
       drawn = lines.length;
     };
+    const onResize = () => render();
     const done = (v: string | undefined) => {
-      process.stdin.off('data', onData);
+      process.stdin.off('data', onData); out.off('resize', onResize);
       out.write((drawn ? `\x1b[${drawn - 1}A\r` : '') + '\x1b[J\x1b[?25h');
       leaveRaw(); resolve(v);
     };
@@ -214,7 +216,7 @@ export function select(title: string, all: Item[], o: SelectOpts = {}): Promise<
       }
       render();
     };
-    process.stdin.on('data', onData);
+    process.stdin.on('data', onData); out.on('resize', onResize);
     render(); moved();
   });
 }

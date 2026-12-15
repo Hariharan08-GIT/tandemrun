@@ -412,7 +412,7 @@ export async function startShell(d: ShellDeps): Promise<void> {
 
   for (;;) {
     const line = await readLine({
-      ctx: () => { const b = branchOf(); return [c.b(basename(repo) || '/'), b ? c.accent(b) : c.warn('not a git project'), last ? c.dim(`continuing “${clip(last.task.replace(/\s+/g, ' '), 30)}”`) : ''].filter(Boolean).join(c.dim(' · ')); },
+      ctx: () => { const b = branchOf(); return [c.b(basename(repo) || '/'), b ? c.accent(b) : c.warn('not a git project'), last ? c.dim(`continuing "${clip(last.task.replace(/\s+/g, ' '), 30)}"`) : ''].filter(Boolean).join(c.dim(' · ')); },
       hint: () => c.dim('/ commands · ! shell · Tab menu'),
       placeholder: last ? 'Ask for a change, or press / for commands' : 'Describe what you want built…',
       history, suggest,

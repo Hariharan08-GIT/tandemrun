@@ -20,11 +20,22 @@ export type Decision =
 export interface Validated<T> { ok: true; value: T }
 export interface Invalid { ok: false; error: string }
 
+/** The text inside the first ``` fence (an optional "json" tag and blank space after the opening fence are skipped). Plain scanning, so it stays linear on hostile input. */
+function fencedBlock(t: string): string | null {
+  const open = t.indexOf('```');
+  if (open < 0) return null;
+  let i = open + 3;
+  if (t.slice(i, i + 4).toLowerCase() === 'json') i += 4;
+  while (i < t.length && /\s/.test(t[i]!)) i++;
+  const close = t.indexOf('```', i);
+  return close < 0 ? null : t.slice(i, close);
+}
+
 /** Pull the first balanced JSON object out of free text (handles ```json fences and chatter). */
 export function extractJson(text: string): unknown {
   const t = text.trim();
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(t);
-  const candidates = fence ? [fence[1]!, t] : [t];
+  const fence = fencedBlock(t);
+  const candidates = fence !== null ? [fence, t] : [t];
   for (const c of candidates) {
     const start = c.indexOf('{');
     for (let s = start; s >= 0 && s < c.length; s = c.indexOf('{', s + 1)) {

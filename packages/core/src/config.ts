@@ -1,3 +1,4 @@
+import { isValidTheme } from './theme.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -59,6 +60,12 @@ export interface TandemrunConfig {
   instructions: Instructions;
   /** Tell the head the measured calibration scores and use them for the fallback plan. */
   useCalibration: boolean;
+  /** Colour theme for the terminal and the browser: a name from theme.ts, "terminal", "system", "omarchy", or a #rrggbb accent. Empty = not chosen yet (the first run asks). */
+  theme: string;
+  /** Folders you have said agents may work in (and everything inside them). */
+  trusted: string[];
+  /** Ask before agents work in a folder for the first time. */
+  requireTrust: boolean;
 }
 
 export const DEFAULTS: TandemrunConfig = {
@@ -80,6 +87,9 @@ export const DEFAULTS: TandemrunConfig = {
   agents: { claude: { model: '', effort: '' }, agy: { model: '', effort: '' }, codex: { model: '', effort: '' } },
   instructions: { global: '', head: '', byAgent: { claude: '', agy: '', codex: '' } },
   useCalibration: true,
+  theme: '',
+  trusted: [],
+  requireTrust: true,
 };
 
 /** Deep-merge saved settings over the defaults so older config files keep working. */
@@ -160,6 +170,12 @@ export function validateConfigPatch(raw: unknown, current: TandemrunConfig, know
           for (const role of ['research', 'build', 'review'] as const)
             if (ro && role in ro) { if (!known.ids.includes(ro[role] as string)) throw new Error(`unknown agent for role ${role}`); next[role] = ro[role] as AgentId; }
           out.roles = next; break;
+        }
+        case 'theme': if (typeof r.theme !== 'string' || !isValidTheme(r.theme)) throw new Error('theme must be a theme name, "terminal", "system", "omarchy" or a #rrggbb colour'); out.theme = r.theme; break;
+        case 'requireTrust': if (typeof r.requireTrust !== 'boolean') throw new Error('requireTrust must be true or false'); out.requireTrust = r.requireTrust; break;
+        case 'trusted': {
+          if (!Array.isArray(r.trusted) || r.trusted.length > 500 || r.trusted.some((p) => typeof p !== 'string' || !p.startsWith('/') && !/^[A-Za-z]:[\\/]/.test(p) || p.length > 1000)) throw new Error('trusted must be a list of absolute folder paths');
+          out.trusted = [...new Set(r.trusted as string[])]; break;
         }
         case 'useCalibration': if (typeof r.useCalibration !== 'boolean') throw new Error('useCalibration must be true or false'); out.useCalibration = r.useCalibration; break;
         case 'agents': {

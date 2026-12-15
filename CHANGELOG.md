@@ -2,6 +2,19 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- **Your own colours.** Themes for the terminal and the browser, chosen at first launch and changeable any time (`/theme`, the header's Theme menu, `tandemrun theme <name>`): Tandem teal (the new default, no longer orange), Ember, Ocean, Violet, Forest, Mono, a custom `#rrggbb`, **Terminal colours** (uses your terminal's own palette, so it follows its theme), **System** (the browser follows your computer's light or dark setting; there is a full light mode), and **Omarchy** (matches your Omarchy theme). The choice is shared between the terminal and the browser.
+- **A first-run setup**, in both interfaces, once Tandemrun has detected your agents: theme, default interface, which agent plans, run style, and folder trust. `/welcome` runs it again.
+- **Trust this folder.** Agents only work in folders you have trusted (and the folders inside them), in the terminal, the browser and the API (`POST /api/trust`). Switch it off with `requireTrust`.
+- **A welcome panel in the style of neofetch**: the two rings, your machine, the project, trust and tests, every agent with its version and number of accounts, and the theme's colours.
+- **A new input.** It takes the whole terminal; ↑ brings back only what you typed in the box (menu answers never go in); typing `/` shows a live, filterable list of commands (↑↓, Enter, Tab); `!` turns the box amber for a shell command; Tab on an empty line opens a main menu; every choice is an arrow-key menu (`/cd` lists your projects, `/settings`, `/preset`, `/theme`); `cd` completes folder names.
+- **A reassuring answer to "no agents installed"** in the browser welcome card too, and `tandemrun trust`.
+
+### Fixed
+- Two regular expressions that could be slow on very long, hostile input (found by CodeQL) are now linear.
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

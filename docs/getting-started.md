@@ -54,6 +54,10 @@ For a single one-off run without a session: `tandemrun run "Add a search box to 
 
 Choose which one plain `tandemrun` starts with `tandemrun ui web` or `tandemrun ui cli` (you can switch any time).
 
+## First launch
+
+The first time you open Tandemrun (terminal or browser) it looks at your computer, shows which coding agents it found and how many accounts each has, and asks a few quick things: a **colour theme**, which **interface** you want by default, which agent should **plan** the work, and whether it should run **on its own** or ask first. It also asks whether you **trust the folder** you are in. Everything can be changed later (`/settings` in the terminal, the Theme menu and Advanced page in the browser, or `tandemrun theme <name>`). Themes: `tandem`, `ember`, `ocean`, `violet`, `forest`, `mono`, `terminal` (your terminal's own colours), `system` (your computer's light or dark setting in the browser), `omarchy` (matches your Omarchy theme), or any `#rrggbb`.
+
 ## 3. Make it yours (all optional)
 
 | I want to… | Do this |

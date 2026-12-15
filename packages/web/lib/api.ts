@@ -32,7 +32,10 @@ export interface Config {
   agents: Record<string, { model: string; effort: string }>;
   instructions: { global: string; head: string; byAgent: Record<string, string> };
   useCalibration: boolean;
+  theme: string; trusted: string[]; requireTrust: boolean;
 }
+/** Colours of the machine's own theme (Omarchy), when there is one. */
+export interface SystemColors { source: string; name: string; mode: 'dark' | 'light'; accent: string; background: string; foreground: string; muted: string; palette: Record<string, string> }
 export interface SkillScore { score: number; n: number; avgMs: number; samples: number }
 export interface AgentScores { at: number; model: string; effort: string; skills: Record<string, SkillScore>; errors: number; stale: boolean }
 export interface CalOutcome { agent: AgentId; taskId: string; skill: string; status: 'ok' | 'error'; score: number; durationMs: number; detail: string; slot: string }
@@ -53,7 +56,7 @@ export interface DoctorView { checks: DoctorCheck[]; ready: boolean }
 export interface PingResult { agent: string; slot: string; label: string; ok: boolean; ms: number; detail: string }
 export interface RepoInfo {
   path: string; exists: boolean; isRepo: boolean; hasCommit: boolean; dirty: boolean; branch: string | null; testCmd: string | null; setupCmd: string | null;
-  testSource?: 'you' | 'project' | 'detected' | 'none'; project?: { file: string; warnings: string[]; rules: boolean } | null;
+  trusted?: boolean; testSource?: 'you' | 'project' | 'detected' | 'none'; project?: { file: string; warnings: string[]; rules: boolean } | null;
 }
 export interface RunRow {
   id: string; task: string; repo: string; branch: string; worktree: string; status: string; ok: number | null;
@@ -68,6 +71,8 @@ export interface DiffResult { files: { status: string; path: string }[]; diff: s
 export const api = {
   state: () => call<AppState>('GET', '/api/state'),
   repo: (path?: string) => call<RepoInfo>('GET', '/api/repo' + (path ? `?path=${encodeURIComponent(path)}` : '')),
+  theme: () => call<{ theme: string; system: SystemColors | null }>('GET', '/api/theme'),
+  trust: (repo: string) => call<{ ok: true }>('POST', '/api/trust', { repo }),
   initRepo: (path: string) => call<{ ok: true }>('POST', '/api/repo/init', { path }),
   runs: () => call<RunRow[]>('GET', '/api/runs?limit=25'),
   start: (b: { task: string; repo?: string; testCmd?: string; after?: string }) => call<{ id: string }>('POST', '/api/runs', b),

@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from 'node:path';
 import {
   PRESETS, SKILLS, BENCHMARKS, detectAll, initRepo, loadConfig, loadRegistry, matchingPreset, pluginDir, pingAgents, presetPatch,
-  MergeError, mergeRun, removeWorktree, repoStatus, resolveRunSettings, runCalibration, runDoctor, runTask, setConfig, SlotPool, Store, validateConfigPatch, withAgents,
+  isTrusted, readOmarchyTheme, trustFolder, MergeError, mergeRun, removeWorktree, repoStatus, resolveRunSettings, runCalibration, runDoctor, runTask, setConfig, SlotPool, Store, validateConfigPatch, withAgents,
   type AgentId, type CalibrationProgress, type EngineDeps, type Plan, type Registry, type RunEvent, type Slot,
 } from '@tandemrun/core';
 
@@ -220,12 +220,23 @@ export async function startDaemon(o: DaemonOptions = {}) {
       return send(res, 200, withAgents(setConfig(v.value), adapters()));
     }
 
+    // Colours: the saved choice, plus the Omarchy theme if this machine has one (so the browser can match it).
+    if (m === 'GET' && p === '/api/theme') return send(res, 200, { theme: cfgNow().theme, system: readOmarchyTheme() });
+    // "Trust this folder": agents may work in it (and below it) from now on.
+    if (m === 'POST' && p === '/api/trust') {
+      const b = await readJson(req);
+      const st = repoStatus(resolve(typeof b.repo === 'string' && b.repo ? b.repo : defaultRepo));
+      if (!st.exists) throw new HttpError(422, 'missing', 'That folder does not exist.');
+      trustFolder(st.root ?? resolve(String(b.repo ?? defaultRepo)));
+      return send(res, 200, { ok: true });
+    }
     if (m === 'GET' && p === '/api/repo') {
       const dir = resolve(url.searchParams.get('path') || defaultRepo);
       const st = repoStatus(dir);
-      if (!st.isRepo) return send(res, 200, { path: dir, ...st, testCmd: null, setupCmd: null, testSource: 'none', project: null });
+      const trusted = isTrusted(st.root ?? dir, cfgNow());
+      if (!st.isRepo) return send(res, 200, { path: dir, ...st, trusted, testCmd: null, setupCmd: null, testSource: 'none', project: null });
       const rs = resolveRunSettings(cfgNow(), st.root!, { known: known() });
-      return send(res, 200, { path: dir, ...st, testCmd: rs.testCmd ?? null, setupCmd: rs.setupCmd ?? null, testSource: rs.testSource,
+      return send(res, 200, { path: dir, ...st, trusted, testCmd: rs.testCmd ?? null, setupCmd: rs.setupCmd ?? null, testSource: rs.testSource,
         project: rs.project.path ? { file: '.tandemrun.json', warnings: rs.project.warnings, rules: !!rs.project.config.rules } : null });
     }
     if (m === 'POST' && p === '/api/repo/init') {
@@ -250,6 +261,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
       if (!st.exists) throw new HttpError(422, 'missing', `Folder not found: ${dir}`);
       if (!st.isRepo) throw new HttpError(422, 'not_git', 'This folder is not a git repository yet.');
       if (!st.hasCommit) throw new HttpError(422, 'no_commit', 'This repository has no commits yet.');
+      if (!isTrusted(st.root!, cfgNow())) throw new HttpError(403, 'untrusted', 'Agents may only work in folders you trust. Choose “Trust this folder” first.');
       const keep = prev && prev.status !== 'merged' && prev.status !== 'discarded';
       const id = await startRun(task, st.root!, typeof b.testCmd === 'string' ? b.testCmd : prev?.testCmd ?? undefined, b.setup !== false,
         prev ? { context: prev.task.slice(0, 600), ...(keep ? { fromBranch: prev.branch } : {}) } : undefined);

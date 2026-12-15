@@ -74,3 +74,15 @@ test('the version flag works', () => {
   const r = spawnSync(process.execPath, [CLI, '--version'], { encoding: 'utf8' });
   assert.match(r.stdout.trim(), /^\d+\.\d+\.\d+$/);
 });
+
+test('input: arrow keys, Ctrl combinations, delete and pasted text are told apart', async () => {
+  const { parseKeys } = await import('../src/input.ts');
+  const names = (s: string) => [...parseKeys(s)].map((k) => k.name + (k.text !== undefined ? ':' + k.text : ''));
+  assert.deepEqual(names('\x1b[A\x1b[B\x1b[C\x1b[D'), ['up', 'down', 'right', 'left']);
+  assert.deepEqual(names('ab\r'), ['text:ab', 'enter']);
+  assert.deepEqual(names('\x7f\x1b[3~\x1b[H\x1b[F'), ['backspace', 'delete', 'home', 'end']);
+  assert.deepEqual(names('\x03\x04\t'), ['ctrl-c', 'ctrl-d', 'tab']);
+  assert.deepEqual(names('\x1b[1;5C\x1b[1;5D'), ['word-right', 'word-left']);
+  assert.deepEqual(names('\x1b[200~line one\nline two\x1b[201~'), ['paste:line one\nline two']);
+  assert.deepEqual(names('\x1b'), ['escape']);
+});

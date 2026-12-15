@@ -10,12 +10,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startShell } from './shell.ts';
-import { agentc, box, c, clip, frameNo, out, hints, sessionHints, spin, spinner, tilde } from './ui.ts';
+import { agentc, agentHex, box, c, clip, frameNo, hints, out, paintWith, sessionHints, setTheme, spin, spinner, tilde } from './ui.ts';
+
 import { parseArgs } from 'node:util';
 import {
   loadRegistry, detectAll, mergeRun, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
   renderLaunchdPlist, renderSystemdUnit, serviceCommands, serviceFile, runTask, runCalibration, setConfig, configDir, Store, SlotPool,
-  PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
+  isTrusted, trustFolder, isValidTheme, THEME_NAMES, PRESETS, matchingPreset, presetPatch, validateConfigPatch, benchmarksFor, EFFORTS, SKILLS,
   type AgentId, type CalibrationProgress, type TandemrunConfig, type RunEvent, type Slot, type UiMode,
 } from '@tandemrun/core';
 
@@ -45,6 +46,8 @@ const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, A
   tandemrun merge <run-id>        put a finished run's work into your project
   tandemrun ping [--all]          send a tiny test prompt to each agent (--all: every slot)
   tandemrun ui [cli|web]          show or switch the interface (can switch any time)
+  tandemrun theme [name]          colours: tandem ember ocean violet forest mono terminal system omarchy #rrggbb
+  tandemrun trust [folder]        let agents work in this folder (asked the first time)
   tandemrun calibrate [--full] [--agent <id>]   measure each agent on small benchmark tasks (uses some quota)
   tandemrun scores                show the measured scores
   tandemrun presets               list presets  |  tandemrun preset <fast|balanced|thorough>  apply one
@@ -88,7 +91,6 @@ async function cmdPing(all: boolean) {
 
 const fmtS = (ms: number) => (ms / 1000).toFixed(1) + 's';
 const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
-const AGENT_HEX: Record<string, string> = { claude: '#f08c68', codex: '#5fb4ff', agy: '#b69bff' };
 /** Live "lanes": one track per agent. The filled part is finished steps; a glow runs along the rest while it works. */
 interface Lane { total: number; done: number; active: Map<string, { label: string; t0: number }> }
 const lanes = new Map<string, Lane>();
@@ -100,8 +102,7 @@ function lanesView(): string[] {
   const f = frameNo(); const W = 26;
   for (const [agent, L] of lanes) {
     const working = L.active.size > 0;
-    const hex = AGENT_HEX[agent] ?? '#8a8a94';
-    const col = (s: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[38;2;${parseInt(hex.slice(1, 3), 16)};${parseInt(hex.slice(3, 5), 16)};${parseInt(hex.slice(5, 7), 16)}m${s}\x1b[39m` : s);
+    const col = paintWith(agentHex(agent));
     const filled = L.total ? Math.round((L.done / L.total) * W) : 0;
     const rest = Math.max(1, W - filled); const pos = filled + (Math.floor(f / 1.4) % rest);
     let track = '';
@@ -179,6 +180,14 @@ async function execRun(task: string, repo: string, test: string | undefined, x: 
   if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "tandemrun doctor".')); return null; }
   const st = repoStatus(repo);
   if (!st.isRepo || !st.hasCommit) { console.error(c.bad(`${repo} is not a git project with at least one commit. In the browser, "Set it up for me" fixes this; or run: git init && git add -A && git commit -m init`)); return null; }
+  if (!isTrusted(st.root!)) {
+    if (!process.stdin.isTTY) { console.error(c.bad(`${tilde(st.root!)} is not a folder you have trusted yet. Run: tandemrun trust ${st.root}`)); return null; }
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const yes = /^y/i.test((await rl.question(`${c.warn('?')} Agents will read and edit files in ${c.b(tilde(st.root!))} (on a separate branch; nothing reaches your files until you merge). Trust this folder? ${c.dim('[y/N]')} `)).trim());
+    rl.close();
+    if (!yes) { console.error(c.dim('Not trusted, so nothing was run.')); return null; }
+    trustFolder(st.root!);
+  }
   const known = { ids: reg.ids(), efforts: reg.efforts() };
   const rs = resolveRunSettings(withAgents(loadConfig(), reg.adapters), st.root!, { testCmd: test, known });
   for (const w of rs.project.warnings) console.log(c.dim(`.tandemrun.json: ${w}`));
@@ -557,6 +566,7 @@ const SERVICE_NAME_CLI = 'tandemrun';
 
 async function main() {
   if (process.env.TANDEMRUN_SHELL) sessionHints();
+  setTheme(loadConfig().theme || 'tandem');
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: { version: { type: 'boolean', short: 'v' }, dir: { type: 'string' }, command: { type: 'string' }, 'dry-run': { type: 'boolean' }, full: { type: 'boolean' }, agent: { type: 'string' }, ui: { type: 'string' }, 'no-open': { type: 'boolean' }, test: { type: 'string' }, repo: { type: 'string' }, all: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
@@ -569,6 +579,16 @@ async function main() {
       const ui = (values.ui ?? loadConfig().ui) as UiMode;
       if (ui !== 'cli' && ui !== 'web') bad(String(ui));
       return ui === 'web' ? cmdWeb(!values['no-open']) : cmdStart();
+    }
+    case 'theme': {
+      if (!a) { const t = loadConfig().theme || 'tandem'; console.log(`theme: ${c.b(t)}   ${c.dim('available: ' + [...THEME_NAMES, 'system', 'omarchy', '#rrggbb'].join(' · '))}`); return; }
+      if (!isValidTheme(a)) { console.error(c.bad(`unknown theme "${a}". Try: ${[...THEME_NAMES, 'system', 'omarchy', '#rrggbb'].join(', ')}`)); process.exit(2); }
+      setConfig({ theme: a }); setTheme(a); console.log(`${c.ok('✔')} theme set to ${c.b(a)}`); return;
+    }
+    case 'trust': {
+      const dir = resolve(a ?? process.cwd()); const st = repoStatus(dir);
+      if (!st.exists) { console.error(c.bad('that folder does not exist')); process.exit(2); }
+      trustFolder(st.root ?? dir); console.log(`${c.ok('✔')} trusted ${c.b(tilde(st.root ?? dir))}`); return;
     }
     case 'shell': return cmdStart();
     case 'web': return cmdWeb(!values['no-open']);

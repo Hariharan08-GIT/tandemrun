@@ -32,6 +32,19 @@ While a step runs, its card shows a live "now" line, such as *Reading src/app.ts
 
 Every step is either `read` or `write`. For built-in agents Tandemrun passes the agent's own sandbox/permission flags for each mode (e.g. Codex `--sandbox read-only` vs `workspace-write`, AGY `--mode plan` vs `accept-edits` plus `--sandbox`, Claude's tool allow-list). **Tandemrun never passes a flag that disables an agent's permission checks.** For [custom agents](agents.md) the definition states how read-only is enforced — or says it cannot be, in which case the agent only receives editing steps.
 
+## Agents, accounts and what gets detected
+
+On start, and again whenever you ask, Tandemrun looks for the built-in agents on your `PATH`: `claude`, `codex` and `agy` (plus any custom agents you defined). Nothing is installed or changed for you. If none is found, `tandemrun doctor` and the terminal session say what to install; the browser notices an agent installed while it runs, within a few seconds.
+
+**Several accounts of one agent** are called *slots*. They let a run keep going when one account hits its quota or needs a login (the next slot takes over, and the cooling one is skipped for a while).
+- **AGY:** with the `agy-account` wrapper, every account folder in `~/.gemini-accounts` becomes a slot (account 1 is the primary). Without the wrapper, plain `agy` is one slot.
+- **Claude Code and Codex:** one slot each, because each CLI signs in once per computer.
+- **Any agent, via a custom agent file:** list up to ten `slots`, each with its own environment variables (for example a different config folder per account). See [custom agents](agents.md).
+
+## Trusting a folder
+
+The first time agents are asked to work in a folder, Tandemrun asks whether you trust it. Trust covers that folder and everything inside it, is stored in your settings, and can be switched off (`requireTrust`). Trust does not weaken the other protections: agents still work on a separate git branch in a hidden worktree, and only you merge (except in brand-new empty projects).
+
 ## Where things live
 
 | What | Where |

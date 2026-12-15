@@ -77,6 +77,8 @@ Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, th
 
 | | |
 |---|---|
+| **Your colours** | Pick a theme at first launch (and change it any time): Tandem teal, Ember, Ocean, Violet, Forest, Mono, a custom colour, the terminal's own colours, your system's light/dark setting, or your Omarchy theme. The terminal and the browser share the choice. |
+| **Asks before touching a folder** | "Do you trust this folder?" the first time agents work somewhere (`tandemrun trust`). |
 | **Browser or terminal** | One engine, two interfaces, switch any time. Live lanes per agent that show what each one is doing right now (files it reads, commands it runs, what it edits), plan approval, Stop, diff viewer, one-click merge/discard. |
 | **Measured, not assumed** | `tandemrun calibrate` gives each agent small coding, bug-fixing, research and review tasks scored by **hidden tests and known answers, never an AI judge**. The planner uses the results. |
 | **One agent, many accounts** | Several logins of the same agent are *slots* of one agent: work is spread across them, backed off on quota errors, failed over automatically. |

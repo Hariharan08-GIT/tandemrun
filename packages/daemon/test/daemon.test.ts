@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BENCHMARKS, Store } from '@tandemrun/core';
+import { BENCHMARKS, Store, setConfig } from '@tandemrun/core';
 import { startDaemon } from '../src/server.ts';
 import { PLAN, fake, makeRepo, slot, step, type Behavior, type Ctx } from '../../core/test/helpers.ts';
 
@@ -24,6 +24,7 @@ let agy: (c: Ctx) => Behavior = () => ({ writes: ['feature.txt', 'hello'] });
 let plan = PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]);
 
 before(async () => {
+  setConfig({ requireTrust: false });   // most tests are about runs, not about the trust prompt (it has its own test below)
   d = await startDaemon({
     port: 0, uiOrigins: [UI], store: new Store(':memory:'),
     models: async () => ({ claude: [{ id: 'opus', label: 'Opus' }], agy: [{ id: 'gemini-x', label: 'Gemini X' }], codex: [] }),
@@ -295,4 +296,29 @@ test('custom agents: a JSON agent file shows up in state, can be configured, and
     // (slots are injected by the test seam, so the new agent is listed but not installed)
     assert.equal(((await (await c2('GET', '/api/state')).json()) as any).agents.find((a: any) => a.agent === 'other').installed, false);
   } finally { await d2.close(); process.env.TANDEMRUN_HOME = prev; }
+});
+
+test('trust: agents only work in folders you trust; trusting a folder covers the folders inside it', async () => {
+  const { repo } = makeRepo();
+  await call('PUT', '/api/config', { requireTrust: true });
+  try {
+    assert.equal((await json(await call('GET', `/api/repo?path=${encodeURIComponent(repo)}`))).trusted, false);
+    const refused = await call('POST', '/api/runs', { task: 'x', repo });
+    assert.equal(refused.status, 403);
+    assert.equal((await json(refused)).code, 'untrusted');
+    assert.equal((await call('POST', '/api/trust', { repo })).status, 200);
+    assert.equal((await json(await call('GET', `/api/repo?path=${encodeURIComponent(repo)}`))).trusted, true);
+    const ok = await call('POST', '/api/runs', { task: 'x', repo });
+    assert.equal(ok.status, 201);
+    await waitRun((await json(ok)).id, (v) => v.run.status !== 'running');
+  } finally { await call('PUT', '/api/config', { requireTrust: false }); }
+});
+
+test('theme: the setting is validated and saved, and the Omarchy colours (if any) are offered', async () => {
+  assert.equal((await call('PUT', '/api/config', { theme: 'not-a-theme' })).status, 422);
+  assert.equal((await call('PUT', '/api/config', { theme: '#12ab9f' })).status, 200);
+  assert.equal((await json(await call('GET', '/api/theme'))).theme, '#12ab9f');
+  assert.equal((await call('PUT', '/api/config', { theme: 'ocean' })).status, 200);
+  const t = await json(await call('GET', '/api/theme'));
+  assert.equal(t.theme, 'ocean'); assert.ok('system' in t);
 });

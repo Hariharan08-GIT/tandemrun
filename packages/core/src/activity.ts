@@ -18,8 +18,14 @@ export function shortPath(p: unknown, cwd?: string): string {
 /** `/usr/bin/zsh -lc 'cat a.js'` -> `cat a.js` (Codex wraps every command in a login shell). */
 export function shortCommand(cmd: unknown, cwd?: string): string {
   let s = rel(String(cmd ?? '').trim(), cwd);
-  const m = /^(?:\S*\/)?(?:ba|z|fi|da)?sh\s+-\w*c\s+(['"])([\s\S]*)\1$/.exec(s) ?? /^(?:\S*\/)?(?:ba|z|fi|da)?sh\s+-\w*c\s+([\s\S]+)$/.exec(s);
-  if (m) s = m[m.length - 1]!;
+  // "<path>/zsh -lc <command>": split by hand (no backtracking on long or odd input)
+  const m = /^(\S+)\s+(-\w*c)\s/.exec(s);
+  if (m && /^(?:ba|z|fi|da)?sh$/.test(m[1]!.split('/').pop()!)) {
+    let rest = s.slice(m[0].length).trim();
+    const q = rest[0];
+    if ((q === "'" || q === '"') && rest.length > 1 && rest.endsWith(q)) rest = rest.slice(1, -1);
+    s = rest;
+  }
   return clip(s, 80);
 }
 

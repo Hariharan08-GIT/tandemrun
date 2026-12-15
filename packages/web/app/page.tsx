@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, type AppState, type RepoInfo, type RunRow } from '../lib/api';
 import { AgentTag, StatusPill, ago } from '../components/bits';
 import Health from '../components/Health';
+import Welcome from '../components/Welcome';
 import { IconAlert, IconCheck, IconFolder } from '../components/icons';
 
 const EXAMPLES = ['Add a dark mode toggle', 'Write tests for the utils folder', 'Fix the failing login test', 'Add pagination to the users API'];
@@ -32,7 +33,8 @@ export default function Home() {
   }, [repo]);
   useEffect(() => { load(); const i = setInterval(load, 4000); return () => clearInterval(i); }, [load]);
   useEffect(() => { box.current?.focus(); setDismissed(localStorage.getItem('tandemrun.onboarded') === '1'); api.doctor().then((d) => setReady(d.ready), () => {}); }, []);
-  const showOnboarding = ready === false || (ready === true && !dismissed && runs.length === 0);
+  const firstRun = !!state && !state.config.theme;   // nothing chosen yet: show the welcome card
+  const showOnboarding = !firstRun && (ready === false || (ready === true && !dismissed && runs.length === 0));
 
   useEffect(() => {
     if (!repo) return;
@@ -43,6 +45,7 @@ export default function Home() {
   const missing = state?.agents.filter((a) => !a.installed) ?? [];
   const noAgents = state ? state.agents.every((a) => !a.installed) : false;
   const needsSetup = info && info.exists && (!info.isRepo || !info.hasCommit);
+  const needsTrust = !!info && info.isRepo && info.hasCommit && info.trusted === false;
   const effectiveTests = testCmd ?? info?.testCmd ?? null;
 
   async function go() {
@@ -55,6 +58,11 @@ export default function Home() {
       setError(e instanceof ApiError ? e.message : String(e));
       setBusy(false);
     }
+  }
+  async function trust() {
+    setBusy(true); setError('');
+    try { await api.trust(repo); setInfo(await api.repo(repo)); } catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
+    setBusy(false);
   }
   async function setup() {
     setBusy(true); setError('');
@@ -71,6 +79,7 @@ export default function Home() {
         {offline && <div className="banner bad" role="alert"><span><b>Tandemrun isn’t running.</b> {offline}</span></div>}
         {noAgents && <div className="banner warn"><span><b>No coding agents found.</b> Install Claude Code, Codex or AGY and sign in once. This page notices by itself within a few seconds.</span></div>}
 
+        {firstRun && <Welcome state={state!} onDone={load} />}
         {showOnboarding && (
           <div className="card stack" style={{ gap: 16, borderColor: ready === false ? 'var(--warn-line)' : undefined }}>
             <div className="spread"><div><h2 className="big">{ready === false ? 'Let’s get you set up' : 'Welcome — all set'}</h2>
@@ -94,10 +103,16 @@ export default function Home() {
               {info?.project?.warnings?.length ? <span className="chip" title={info.project.warnings.join('\n')} style={{ color: 'var(--warn)' }}><IconAlert />.tandemrun.json: {info.project.warnings.length} note{info.project.warnings.length > 1 ? 's' : ''}</span> : null}
               {info?.isRepo && info.dirty && <span className="chip" title="Your own uncommitted changes are never touched">Uncommitted changes · safe</span>}
             </div>
-            <button className="btn primary" disabled={!task.trim() || busy || !!offline || noAgents || !!needsSetup} onClick={go}>{busy ? 'Starting…' : 'Build It'} <span className="kbd" aria-hidden="true">⌘&nbsp;↵</span></button>
+            <button className="btn primary" disabled={!task.trim() || busy || !!offline || noAgents || !!needsSetup || needsTrust} onClick={go}>{busy ? 'Starting…' : 'Build It'} <span className="kbd" aria-hidden="true">⌘&nbsp;↵</span></button>
           </div>
         </div>
 
+        {needsTrust && (
+          <div className="banner warn">
+            <span><b>Do you trust this folder?</b> Agents will read and edit files in <span className="mono" translate="no">{info!.path}</span>, on a separate git branch. Nothing reaches your files until you merge (new, empty projects are merged for you).</span>
+            <button className="btn" onClick={trust} disabled={busy}>Trust This Folder</button>
+          </div>
+        )}
         {needsSetup && (
           <div className="banner warn">
             <span><b>{info!.isRepo ? 'This project has no commits yet.' : 'This folder isn’t a git project yet.'}</b> Tandemrun works on a safe copy and needs git to do that. It will save what’s here as a first snapshot.</span>

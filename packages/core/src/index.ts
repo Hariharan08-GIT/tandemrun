@@ -20,3 +20,5 @@ export * from './registry.ts';
 export * from './service.ts';
 export * from './activity.ts';
 export * from './merge.ts';
+export * from './theme.ts';
+export * from './trust.ts';

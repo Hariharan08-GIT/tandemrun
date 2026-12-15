@@ -77,6 +77,7 @@ Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, th
 
 | | |
 |---|---|
+| **Good-looking interfaces** | Interface work goes to the agent best at design and is held to a design brief (typography, colour tokens, spacing, real copy, states, accessibility); the review checks the look, not only the code. |
 | **See what agents do** | Choose how much you see: Quiet, Normal, Detailed (default: every message the agents write) or Everything (command output, file edits, thoughts). `/verbosity` in the terminal, a switch on every run page. |
 | **Your colours** | Pick a theme at first launch (and change it any time): Tandem teal, Ember, Ocean, Violet, Forest, Mono, a custom colour, the terminal's own colours, your system's light/dark setting, or your Omarchy theme. The terminal and the browser share the choice. |
 | **Asks before touching a folder** | "Do you trust this folder?" the first time agents work somewhere (`tandemrun trust`). |

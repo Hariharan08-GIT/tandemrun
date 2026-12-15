@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.9.0] - 2026-12-15
+
+### Added
+- **Interfaces that look designed, not generated.** Apps built by Tandemrun looked generic because interface work often went to the agent that is weakest at design, and every builder was told to "make the smallest correct change". Now: (1) steps that build an interface, and their review, are given to Claude (the strongest at design) whatever the head planned; (2) those steps get a design brief instead of "smallest change": decide a look first, a deliberate font pairing, colour and spacing as tokens, real copy, empty/loading/error states, focus and hover states, responsive and accessible, no purple gradients, identical-card grids or emoji icons; (3) the head is asked to put the look and feel in the step's goal; (4) the reviewer also checks how it looks and answers REQUEST_CHANGES for a generic result, which starts a fix round.
+- `tandemrun config design off` turns this off (`designRouting`). Your own `.tandemrun.json` rules and the project's existing design system still win: builders are told to extend an existing look, not add a second one.
+
 ## [0.8.1] - 2026-12-15
 
 ### Fixed

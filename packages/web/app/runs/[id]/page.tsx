@@ -9,6 +9,7 @@ import { Elapsed, Spinner, StatusPill, useToast } from '../../../components/bits
 import { AgentsStrip, StepRail } from '../../../components/RunParts';
 import { IconArrowLeft } from '../../../components/icons';
 import DiffView from '../../../components/DiffView';
+import { VerbosityControl } from '../../../components/Verbosity';
 
 
 export default function RunPage() {
@@ -138,7 +139,7 @@ export default function RunPage() {
 
       {st.steps.length > 0 && (
         <section aria-labelledby="plan-h">
-          <h2 id="plan-h">The Plan</h2>
+          <div className="spread" style={{ alignItems: 'flex-end', marginBottom: 6 }}><h2 id="plan-h">The Plan</h2><VerbosityControl /></div>
           {st.planNote && <p className="plan-note">{st.planNote}</p>}
           <StepRail st={st} />
         </section>

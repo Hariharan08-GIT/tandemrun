@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ApiError, api, type AppState } from '../lib/api';
 import { AgentTag } from './bits';
 import { ThemeOptions, useTheme } from './Theme';
+import { VERBOSITY_LEVELS, type Verbosity } from '../lib/derive';
 
 /** First launch: what was found on this computer, then the few choices that matter. Saved to the same settings the terminal uses. */
 export default function Welcome({ state, onDone }: { state: AppState; onDone: () => void }) {
@@ -11,12 +12,13 @@ export default function Welcome({ state, onDone }: { state: AppState; onDone: ()
   const [ui, setUi] = useState<'web' | 'cli'>('web');
   const [head, setHead] = useState(installed.find((a) => a.agent === 'claude')?.agent ?? installed[0]?.agent ?? state.config.head);
   const [style, setStyle] = useState<'unattended' | 'approve'>('unattended');
+  const [verb, setVerb] = useState<Verbosity>('detailed');
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
 
   async function done() {
     setBusy(true); setErr('');
     try {
-      await api.setConfig({ theme: theme || 'tandem', ui, autonomy: style, ...(installed.length ? { head } : {}) });
+      await api.setConfig({ theme: theme || 'tandem', ui, autonomy: style, verbosity: verb, ...(installed.length ? { head } : {}) });
       onDone();
     } catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); setBusy(false); }
   }
@@ -44,6 +46,14 @@ export default function Welcome({ state, onDone }: { state: AppState; onDone: ()
       <div className="field">
         <span className="lbl" id="theme-l">Colour theme</span>
         <div className="menu"><div className="pop" style={{ position: 'static', boxShadow: 'none', background: 'transparent', border: 0, padding: 0, gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))' }} role="group" aria-labelledby="theme-l"><ThemeOptions /></div></div>
+      </div>
+
+      <div className="field">
+        <span className="lbl" id="verb-w">How much do you want to see while agents work?</span>
+        <div className="seg" role="group" aria-labelledby="verb-w">
+          {VERBOSITY_LEVELS.map((l) => <button key={l.id} className={verb === l.id ? 'on' : ''} aria-pressed={verb === l.id} onClick={() => setVerb(l.id)}>{l.label}{l.id === 'detailed' ? ' (recommended)' : ''}</button>)}
+        </div>
+        <small className="faint">{VERBOSITY_LEVELS.find((l) => l.id === verb)!.hint}. Change it any time on a run page.</small>
       </div>
 
       <div className="row" style={{ alignItems: 'flex-start', gap: 28 }}>

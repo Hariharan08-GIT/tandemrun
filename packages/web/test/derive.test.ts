@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentStates, derive, parseDiff, plainText, statusLine, formatDuration, type RunEvt } from '../lib/derive.ts';
+import { agentStates, derive, parseDiff, plainText, shows, statusLine, formatDuration, type RunEvt } from '../lib/derive.ts';
 
 const plan: RunEvt = { kind: 'plan', source: 'head', note: 'n', steps: [
   { id: 's1', agent: 'codex', mode: 'read', goal: 'research it', needs: [] },
@@ -142,4 +142,27 @@ test('agentStates: working agents show their latest action; done, waiting and fa
     { kind: 'step_started', id: 's2', agent: 'agy', slot: 'a', mode: 'write' }, { kind: 'step_finished', id: 's2', agent: 'agy', ok: false, status: 'failed', summary: 'x', durationMs: 1 }]));
   assert.deepEqual(fin.map((x) => x.state), ['done', 'failed', 'waiting']);
   assert.deepEqual([fin[0]!.done, fin[0]!.total], [1, 1]);
+});
+
+test('derive: keeps what each agent did and said, in order', () => {
+  const st = derive([
+    { kind: 'plan', source: 'head', steps: [{ id: 's1', agent: 'codex', mode: 'read', goal: 'look', needs: [] }] },
+    { kind: 'step_started', id: 's1', agent: 'codex', slot: 'codex:1', mode: 'read' },
+    { kind: 'step_activity', id: 's1', agent: 'codex', act: 'run', label: 'Running ls' },
+    { kind: 'step_detail', id: 's1', agent: 'codex', detail: 'result', text: 'a\nb', ok: true },
+    { kind: 'step_detail', id: 's1', agent: 'codex', detail: 'change', text: '- x\n+ y' },
+    { kind: 'step_message', id: 's1', agent: 'codex', text: 'Two files.' },
+  ]);
+  assert.deepEqual(st.steps[0]!.feed.map((i) => i.kind), ['act', 'result', 'change', 'say']);
+  assert.equal(st.steps[0]!.feed[1]!.ok, true);
+});
+
+test('verbosity levels are ordered', () => {
+  assert.ok(shows('full', 'detailed') && shows('normal', 'normal') && !shows('quiet', 'normal') && !shows('detailed', 'full'));
+});
+
+test('messageText keeps line breaks; plainText turns any markdown link into its label', async () => {
+  const { messageText } = await import('../lib/derive.ts');
+  assert.equal(messageText('**Ok**\n- [a.ts](/x/.tandemrun/worktrees/r1/a.ts)\n- `b`'), 'Ok\n- a.ts\n- b');
+  assert.equal(plainText('see [README.md](/tmp/x/README.md) now'), 'see README.md now');
 });

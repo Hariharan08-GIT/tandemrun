@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { AgentMetaProvider } from '../components/AgentMeta';
 import Header from '../components/Header';
 import { ThemeProvider } from '../components/Theme';
+import { VerbosityProvider } from '../components/Verbosity';
 import { THEME_BOOT } from '../lib/theme';
 import './globals.css';
 
@@ -26,8 +27,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <a className="skip" href="#main">Skip to content</a>
         <ThemeProvider>
           <AgentMetaProvider>
+            <VerbosityProvider>
             <Header />
             <main id="main" className="wrap">{children}</main>
+            </VerbosityProvider>
           </AgentMetaProvider>
         </ThemeProvider>
       </body>

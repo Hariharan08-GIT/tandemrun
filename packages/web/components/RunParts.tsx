@@ -1,6 +1,7 @@
 'use client';
 import { Fragment, useState } from 'react';
-import { agentLabel, agentStates, formatDuration, plainText, type AgentState, type Labels, type RunState, type StepView } from '../lib/derive';
+import { agentLabel, agentStates, formatDuration, messageText, plainText, shows, type AgentState, type FeedItem, type Labels, type RunState, type StepView, type Verbosity } from '../lib/derive';
+import { useVerbosity } from './Verbosity';
 import { AgentTag, Spinner } from './bits';
 import { IconCheck, IconChevron } from './icons';
 
@@ -34,10 +35,45 @@ function Node({ status }: { status: StepView['status'] }) {
 
 const STATUS_WORD: Record<string, string> = { pending: 'Queued', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' };
 
+/** Long output: the first lines, and a button for the rest (no scroll box inside the page). */
+function Lines({ text, cls, max = 12 }: { text: string; cls: string; max?: number }) {
+  const [all, setAll] = useState(false);
+  const lines = text.replace(/\s+$/, '').split('\n');
+  const hidden = !all && lines.length > max;
+  return (
+    <div className={`tr-body ${cls}`}>
+      <pre>{(hidden ? lines.slice(0, max) : lines).map((l, i) => <span key={i} className={cls === 'change' ? (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : '') : ''}>{l}{cls === 'change' ? '' : '\n'}</span>)}</pre>
+      {lines.length > max && <button className="linkbtn" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Show Less' : `Show ${lines.length - max} More Lines`}</button>}
+    </div>
+  );
+}
+
+/** Everything one agent did and said, in order. What shows depends on how much the person asked to see. */
+function Transcript({ items, level, running }: { items: FeedItem[]; level: Verbosity; running: boolean }) {
+  const visible = items.filter((i) => i.kind === 'act' || (i.kind === 'say' && shows(level, 'detailed')) || (shows(level, 'full') && (i.kind === 'result' || i.kind === 'change' || i.kind === 'thought')));
+  if (!visible.length) return null;
+  return (
+    <div className="transcript" aria-label={running ? 'Live transcript' : 'What it did and said'}>
+      {visible.map((i, n) => {
+        if (i.kind === 'act') return <div key={n} className="tr act"><span className="ic">{ACT_ICON[i.act ?? 'other'] ?? '•'}</span><span>{i.text}</span></div>;
+        if (i.kind === 'say') return <div key={n} className="tr say"><span className="ic" aria-hidden="true">💬</span><div className="tr-text">{messageText(i.text)}</div></div>;
+        if (i.kind === 'thought') return <div key={n} className="tr thought"><span className="ic" aria-hidden="true">💭</span><Lines text={i.text} cls="thought" max={6} /></div>;
+        if (i.kind === 'change') return <div key={n} className="tr"><span className="ic" aria-hidden="true">✏️</span><Lines text={i.text} cls="change" max={16} /></div>;
+        return <div key={n} className="tr"><span className="ic" aria-hidden="true">{i.ok === false ? '⚠️' : '↳'}</span><Lines text={i.text} cls={i.ok === false ? 'result bad' : 'result'} /></div>;
+      })}
+    </div>
+  );
+}
+
 function StepRow({ s, waiting }: { s: StepView; waiting: boolean }) {
+  const { level } = useVerbosity();
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const open = userOpen ?? (s.status === 'failed');
+  const rich = shows(level, 'detailed');
+  const open = userOpen ?? (s.status === 'failed' || rich);
   const sum = plainText(s.summary);
+  // With the full transcript on screen, the step's final answer is already in it: do not print it twice.
+  const squash = (t: string) => t.replace(/\s+/g, '');
+  const told = rich && open && squash(s.feed.filter((i) => i.kind === 'say').map((i) => i.text).join('')).includes(squash(s.summary).slice(0, 400));
   const last = s.activity[s.activity.length - 1];
   return (
     <li className={`rstep ${s.status}`}>
@@ -56,19 +92,20 @@ function StepRow({ s, waiting }: { s: StepView; waiting: boolean }) {
         <span className={`rgoal ${open ? '' : 'clamp'}`}>{s.goal || `Step ${s.id}`}</span>
       </button>
 
-      {s.status === 'running' && (last || s.say) && (
+      {s.status === 'running' && !rich && level !== 'quiet' && (last || s.say) && (
         <div className="now" aria-live="polite">
           {last && <div className="doing"><span className="ic">{ACT_ICON[last.act] ?? '•'}</span><span>{last.label}</span></div>}
           {s.say && <div className="say">“{s.say.length > 220 ? '…' + s.say.slice(-219) : s.say}”</div>}
         </div>
       )}
-      {s.status === 'running' && !last && !s.say && <div className="now faint">Getting started…</div>}
+      {s.status === 'running' && (level === 'quiet' || !last && !s.say) && <div className="now faint">{level === 'quiet' ? 'Working…' : 'Getting started…'}</div>}
       {s.status === 'running' && (s.idleSec ?? 0) > 60 && <div style={{ color: 'var(--warn)', fontSize: 12.5, marginTop: 6 }}>Quiet for {s.idleSec}s</div>}
 
-      {s.status !== 'pending' && s.status !== 'running' && sum && <p className={`rsum ${open ? 'full' : 'clamp'}`}>{open ? plainText(s.summary) : sum}</p>}
+      {s.status !== 'pending' && s.status !== 'running' && sum && !told && <p className={`rsum ${open ? 'full' : 'clamp'}`}>{open ? plainText(s.summary) : sum}</p>}
       {s.mode === 'write' && s.status === 'done' && s.changed === false && <span className="pill warn warnline" title="The agent said it was done but no file changed">Changed no files</span>}
 
-      {open && s.activity.length > 0 && (
+      {open && rich && <Transcript items={s.feed} level={level} running={s.status === 'running'} />}
+      {open && !rich && level !== 'quiet' && s.activity.length > 0 && (
         <div className="acts">
           <span className="faint" style={{ fontSize: 12 }}>{s.status === 'running' ? 'Live activity' : 'What it did'} · {s.activity.length}</span>
           <ol>{[...s.activity].reverse().map((a, i) => <li key={i}><span className="ic">{ACT_ICON[a.act] ?? '•'}</span><span>{a.label}</span></li>)}</ol>

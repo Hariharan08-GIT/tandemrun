@@ -319,6 +319,13 @@ test('trust: agents only work in folders you trust; trusting a folder covers the
   } finally { await call('PUT', '/api/config', { requireTrust: false }); }
 });
 
+test('verbosity: only the four levels are accepted, and the choice is saved', async () => {
+  assert.equal((await call('PUT', '/api/config', { verbosity: 'loud' })).status, 422);
+  assert.equal((await call('PUT', '/api/config', { verbosity: 'full' })).status, 200);
+  assert.equal((await json(await call('GET', '/api/state'))).config.verbosity, 'full');
+  assert.equal((await call('PUT', '/api/config', { verbosity: 'detailed' })).status, 200);
+});
+
 test('theme: the setting is validated and saved, and the Omarchy colours (if any) are offered', async () => {
   assert.equal((await call('PUT', '/api/config', { theme: 'not-a-theme' })).status, 422);
   assert.equal((await call('PUT', '/api/config', { theme: '#12ab9f' })).status, 200);

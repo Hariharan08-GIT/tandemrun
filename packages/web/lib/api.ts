@@ -32,7 +32,7 @@ export interface Config {
   agents: Record<string, { model: string; effort: string }>;
   instructions: { global: string; head: string; byAgent: Record<string, string> };
   useCalibration: boolean;
-  theme: string; trusted: string[]; requireTrust: boolean;
+  theme: string; trusted: string[]; requireTrust: boolean; verbosity: 'quiet' | 'normal' | 'detailed' | 'full';
 }
 /** Colours of the machine's own theme (Omarchy), when there is one. */
 export interface SystemColors { source: string; name: string; mode: 'dark' | 'light'; accent: string; background: string; foreground: string; muted: string; palette: Record<string, string> }

@@ -361,3 +361,28 @@ test('auto-merge: a run that changed nothing, or failed, is never merged', async
   const report = await runTask(cfg({ autoMerge: 'always' }), { task: 't', repoDir: repo }, r.deps);
   assert.equal(report.merged, undefined);
 });
+
+// ---- follow-up runs
+test('follow-up: builds on the earlier run\'s unmerged branch and tells the agents what it continues', async () => {
+  const { repo } = makeRepo();
+  const first = writerRig();
+  const r1 = await runTask(cfg(), { task: 'make a site', repoDir: repo }, first.deps);
+  assert.ok(r1.ok && !r1.merged);
+  const seen: string[] = [];
+  const second = rig({
+    claude: (c) => { seen.push(JSON.stringify(c)); return isPlan(c) ? { reply: PLAN([step('s1', 'agy', 'write'), step('s2', 'claude', 'read', ['s1'])]) } : { reply: 'APPROVE fine' }; },
+    agy: () => ({ writes: ['more.txt', 'x'] }),
+  });
+  const r2 = await runTask(cfg(), { task: 'add a footer', repoDir: repo, fromBranch: r1.branch, context: 'make a site' }, second.deps);
+  assert.ok(r2.ok, r2.reason);
+  assert.ok(existsSync(join(r2.worktree, 'site.html')), 'earlier work is in the new checkout');
+  assert.ok(seen.join('').includes('continues earlier work on: make a site'));
+  assert.deepEqual(r2.changedFiles, ['more.txt']);
+});
+
+test('follow-up: a vanished branch falls back to the project\'s current state', async () => {
+  const { repo } = makeRepo();
+  const r = writerRig();
+  const report = await runTask(cfg(), { task: 't', repoDir: repo, fromBranch: 'tandemrun/nope', context: 'x' }, r.deps);
+  assert.ok(report.ok);
+});

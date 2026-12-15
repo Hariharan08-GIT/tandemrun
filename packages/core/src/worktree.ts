@@ -12,10 +12,12 @@ export function isRepoWithCommit(dir: string): boolean {
 }
 
 /** Isolated checkout on its own branch. The user's working tree is never touched. */
-export function createWorktree(repoDir: string, runId: string): Worktree {
+export function createWorktree(repoDir: string, runId: string, fromBranch?: string): Worktree {
   if (!isRepoWithCommit(repoDir)) throw new Error(`${repoDir} is not a git repo with at least one commit`);
   const repo = git(repoDir, 'rev-parse', '--show-toplevel');
-  const base = git(repo, 'rev-parse', 'HEAD');
+  // A follow-up run can start from an earlier run's unmerged branch, so it builds on that work.
+  let base = git(repo, 'rev-parse', 'HEAD');
+  if (fromBranch) { try { base = git(repo, 'rev-parse', '--verify', `refs/heads/${fromBranch}`); } catch { /* branch is gone: start from HEAD */ } }
   const root = join(repo, '.tandemrun', 'worktrees');
   mkdirSync(root, { recursive: true });
   const exclude = join(repo, '.git', 'info', 'exclude');

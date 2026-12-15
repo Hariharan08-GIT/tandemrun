@@ -1,7 +1,7 @@
 {
   "name": "tandemrun",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Tandemrun: one prompt, a team of coding agents.",
   "type": "module",
   "workspaces": [

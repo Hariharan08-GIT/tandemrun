@@ -2,6 +2,15 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.4.0] - 2026-12-15
+
+### Added
+- **Keep the conversation going.** A finished run now has a box at the bottom: ask for a change or the next step and press Continue. It starts a new run in the same project that builds on the earlier run's unmerged work (or on the project as it is, if you already merged), and the agents are told what it continues. Over the API: `POST /api/runs` accepts `after: <run id>`.
+
+### Fixed
+- **The request is no longer shown in huge type.** The run title is a calm 22px, clamped to three lines with a "Show Full Request" toggle for long prompts.
+- **Scrolling.** The activity log, per-step activity and test output no longer trap the mouse wheel when you reach their end, and the page no longer has scroll-chaining disabled, so the whole page always scrolls.
+
 ## [0.3.0] - 2026-12-14
 
 ### Changed

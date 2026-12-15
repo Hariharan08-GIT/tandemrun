@@ -116,7 +116,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
   };
 
   // ---------- run lifecycle
-  const startRun = (task: string, repoDir: string, testArg: string | undefined, withSetup: boolean) =>
+  const startRun = (task: string, repoDir: string, testArg: string | undefined, withSetup: boolean, follow?: { fromBranch?: string; context?: string }) =>
     new Promise<string>((ok, fail) => {
       // The repository's own .tandemrun.json (rules, test command, limits) is layered on the user's settings.
       const rs = resolveRunSettings(cfgNow(), repoDir, { testCmd: testArg, known: known() });
@@ -126,7 +126,7 @@ export async function startDaemon(o: DaemonOptions = {}) {
       const onEvent = (e: RunEvent) => {
         if (e.kind === 'run_started') { holder.id = e.runId; active.set(e.runId, holder); ok(e.runId); }
       };
-      runTask(cfg, { task, repoDir, testCmd, setupCmd: withSetup ? rs.setupCmd : undefined }, {
+      runTask(cfg, { task, repoDir, testCmd, setupCmd: withSetup ? rs.setupCmd : undefined, ...follow }, {
         slots, store, pool, adapters: adapters(), heartbeatMs: o.engine?.heartbeatMs, signal: ac.signal, onEvent,
         approve: (_plan: Plan) => new Promise<boolean>((res) => { holder.resolveApproval = res; }),
       }).catch((e) => { if (!holder.id) fail(e); }).finally(() => { if (holder.id) active.delete(holder.id); });
@@ -231,12 +231,18 @@ export async function startDaemon(o: DaemonOptions = {}) {
       const task = typeof b.task === 'string' ? b.task.trim() : '';
       if (!task) throw new HttpError(422, 'empty_task', 'Tell me what you want built.');
       if (task.length > 8000) throw new HttpError(422, 'task_too_long', 'task is too long');
-      const dir = resolve(typeof b.repo === 'string' && b.repo ? b.repo : defaultRepo);
+      // "after" = continue an earlier run: same project, builds on its unmerged work, knows what it was for.
+      const prev = typeof b.after === 'string' && b.after ? store.getRun(b.after) : undefined;
+      if (typeof b.after === 'string' && b.after && !prev) throw new HttpError(404, 'not_found', 'That earlier run no longer exists.');
+      if (prev && prev.status === 'running') throw new HttpError(409, 'busy', 'That run is still going. Send your follow-up when it finishes.');
+      const dir = prev ? prev.repo : resolve(typeof b.repo === 'string' && b.repo ? b.repo : defaultRepo);
       const st = repoStatus(dir);
       if (!st.exists) throw new HttpError(422, 'missing', `Folder not found: ${dir}`);
       if (!st.isRepo) throw new HttpError(422, 'not_git', 'This folder is not a git repository yet.');
       if (!st.hasCommit) throw new HttpError(422, 'no_commit', 'This repository has no commits yet.');
-      const id = await startRun(task, st.root!, typeof b.testCmd === 'string' ? b.testCmd : undefined, b.setup !== false);
+      const keep = prev && prev.status !== 'merged' && prev.status !== 'discarded';
+      const id = await startRun(task, st.root!, typeof b.testCmd === 'string' ? b.testCmd : prev?.testCmd ?? undefined, b.setup !== false,
+        prev ? { context: prev.task.slice(0, 600), ...(keep ? { fromBranch: prev.branch } : {}) } : undefined);
       return send(res, 201, { id });
     }
 

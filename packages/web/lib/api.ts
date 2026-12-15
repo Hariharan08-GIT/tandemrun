@@ -70,7 +70,7 @@ export const api = {
   repo: (path?: string) => call<RepoInfo>('GET', '/api/repo' + (path ? `?path=${encodeURIComponent(path)}` : '')),
   initRepo: (path: string) => call<{ ok: true }>('POST', '/api/repo/init', { path }),
   runs: () => call<RunRow[]>('GET', '/api/runs?limit=25'),
-  start: (b: { task: string; repo?: string; testCmd?: string }) => call<{ id: string }>('POST', '/api/runs', b),
+  start: (b: { task: string; repo?: string; testCmd?: string; after?: string }) => call<{ id: string }>('POST', '/api/runs', b),
   run: (id: string) => call<RunView>('GET', `/api/runs/${id}`),
   diff: (id: string) => call<DiffResult>('GET', `/api/runs/${id}/diff`),
   cancel: (id: string) => call<{ ok: true }>('POST', `/api/runs/${id}/cancel`, {}),

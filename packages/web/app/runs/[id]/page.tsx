@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, openEvents, type DiffResult, type RunView } from '../../../lib/api';
 import { derive, formatDuration, statusLine, type RunEvt } from '../../../lib/derive';
@@ -13,6 +13,10 @@ import DiffView from '../../../components/DiffView';
 
 export default function RunPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [follow, setFollow] = useState('');
+  const [sending, setSending] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [view, setView] = useState<RunView | null>(null);
   const [events, setEvents] = useState<RunEvt[]>([]);
   const [diff, setDiff] = useState<DiffResult | null>(null);
@@ -51,6 +55,14 @@ export default function RunPage() {
     setActing('');
   }
 
+  async function sendFollow() {
+    const text = follow.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try { const r = await api.start({ task: text, after: id }); router.push(`/runs/${r.id}`); }
+    catch (e) { say(e instanceof ApiError ? e.message : String(e), true); setSending(false); }
+  }
+
   if (error && !view) return <div className="stack" style={{ paddingTop: 40 }}><Link href="/" className="back"><IconArrowLeft />Back</Link><div className="banner bad" role="alert">{error}</div></div>;
   if (!run) return <div className="empty" style={{ paddingTop: 80 }}><Spinner /> Loading…</div>;
 
@@ -65,7 +77,8 @@ export default function RunPage() {
       {toast}
       <header className="run-head">
         <Link href="/" className="back"><IconArrowLeft />All runs</Link>
-        <h1 className="title">{run.task}</h1>
+        <h1 className={`title ${expanded ? '' : 'clamp'}`}>{run.task}</h1>
+        {run.task.length > 140 && <button className="linkbtn" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>{expanded ? 'Show Less' : 'Show Full Request'}</button>}
         <div className="run-meta">
           <StatusPill status={run.status} ok={run.ok} />
           <Elapsed from={run.startedAt} to={run.finishedAt} />
@@ -140,6 +153,19 @@ export default function RunPage() {
           <h2 id="diff-h" style={{ marginBottom: 14 }}>What Changed</h2>
           <div className="card pad0"><DiffView diff={diff.diff} truncated={diff.truncated} /></div>
           <p className="faint mono" style={{ marginTop: 12 }}>branch {run.branch} · merge yourself: tandemrun merge {run.id}</p>
+        </section>
+      )}
+
+      {finished && (
+        <section className="followup" aria-labelledby="follow-h">
+          <h2 id="follow-h" className="sr-only">Continue</h2>
+          <textarea name="followup" autoComplete="off" value={follow} onChange={(e) => setFollow(e.target.value)} aria-label="Ask for a change or the next step"
+            placeholder={run.status === 'merged' ? 'What should we do next? It builds on the merged work…' : 'Ask for a change or the next step. It builds on this run’s work…'}
+            onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') sendFollow(); }} />
+          <div className="spread">
+            <span className="faint" style={{ fontSize: 12.5 }}>{run.status === 'merged' || run.status === 'discarded' ? 'Starts a new run in the same project.' : 'Starts a new run on top of these changes. Merge them together later.'}</span>
+            <button className="btn primary" disabled={!follow.trim() || sending} onClick={sendFollow}>{sending ? 'Starting…' : 'Continue'} <span className="kbd" aria-hidden="true">⌘&nbsp;↵</span></button>
+          </div>
         </section>
       )}
 

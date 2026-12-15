@@ -80,6 +80,9 @@ export interface RunOptions {
   testCmd?: string;
   /** Run once in the fresh worktree before planning (e.g. install dependencies). */
   setupCmd?: string;
+  /** Follow-up: continue from this earlier run. `fromBranch` is its unmerged branch (if any), `context` its task. */
+  fromBranch?: string;
+  context?: string;
 }
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '\n…[truncated]' : s);
@@ -100,7 +103,9 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
   if (!head) throw new Error('no available agent can run read-only steps, so nothing can plan the work');
 
   const id = newId();
-  const wt: Worktree = createWorktree(opts.repoDir, id);
+  // What the agents are told. A follow-up carries the earlier request so "also add X" makes sense.
+  const goal = opts.context ? `${opts.task}\n\n(This continues earlier work on: ${opts.context}. That work is already in this checkout.)` : opts.task;
+  const wt: Worktree = createWorktree(opts.repoDir, id, opts.fromBranch);
   store.createRun({ id, task: opts.task, repo: wt.repo, branch: wt.branch, worktree: wt.path, base: wt.base, testCmd: opts.testCmd });
   const aborted = () => deps.signal?.aborted === true;
   deps.signal?.addEventListener('abort', () => killAgents(id), { once: true });
@@ -212,7 +217,7 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
       def.mode === 'read'
         ? 'Do NOT modify any files. Inspect, research or review only.'
         : 'You may edit files in the current directory only. Make the smallest correct change. Do not run destructive commands. When done, summarise what you changed in <=100 words.\n' + WRITE_RULES,
-      `OVERALL TASK: ${opts.task}`,
+      `OVERALL TASK: ${goal}`,
       houseRules(cfg, false, def.agent).trim(),
       `YOUR GOAL: ${def.goal}`,
       ctx && `CONTEXT FROM EARLIER STEPS:\n${ctx}`,
@@ -324,8 +329,8 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
     emit({ kind: 'planning', head });
     const rules = { available, maxSteps: cfg.maxSteps, canRead };
     const scores = cfg.useCalibration ? store.getScores(cfg.agents) : undefined;
-    let plan = await askHead<Plan>('plan', planPrompt(opts.task, cfg, available, listFiles(wt), scores, canRead), (raw) => validatePlan(raw, rules));
-    if (!plan) { plan = fallbackPlan(opts.task, cfg, available, scores, canRead); planSource = 'fallback'; }
+    let plan = await askHead<Plan>('plan', planPrompt(goal, cfg, available, listFiles(wt), scores, canRead), (raw) => validatePlan(raw, rules));
+    if (!plan) { plan = fallbackPlan(goal, cfg, available, scores, canRead); planSource = 'fallback'; }
     if (aborted()) { emit({ kind: 'cancelled', reason: 'stopped by user' }); return finish(false, 'stopped by user', true); }
     emit({ kind: 'plan', source: planSource, note: plan.note, steps: plan.steps });
 
@@ -362,7 +367,7 @@ export async function runTask(cfgIn: TandemrunConfig, opts: RunOptions, deps: En
         emit({ kind: 'deciding', round });
         by = 'head';
         const digest: Digest = {
-          task: opts.task, round, changedFiles: files,
+          task: goal, round, changedFiles: files,
           verify: lastVerify ? (lastVerify.ok ? 'passed' : 'FAILED:\n' + clip(lastVerify.out, 800)) : 'not configured',
           remainingSteps: cfg.maxSteps - order.length,
           steps: all.map((s) => ({ id: s.id, agent: s.agent, mode: s.mode, status: s.status, goal: s.goal, summary: s.summary })),

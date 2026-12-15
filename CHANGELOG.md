@@ -2,6 +2,18 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.8.0] - 2026-12-15
+
+### Added
+- **See everything the agents do and say.** A new setting, *how much to show*, with four levels: **Quiet** (the plan, who is working, the result), **Normal** (plus every action: reading, editing, running), **Detailed** (plus what each agent says in full, the head's reasoning, and every step's whole answer; the new default) and **Everything** (plus command output, the changes each edit makes, and the agents' thoughts). Switch it any time: `/verbosity` in the terminal, `tandemrun verbosity <level>`, the switch above the plan on a run page, or the first-run setup, which now asks. The terminal and the browser share the choice.
+- Tandemrun now keeps what agents send back (whole messages, tool and command output, edits, thoughts), trimmed to a sensible size, so a finished run can be read back at any level.
+- The browser run page shows a step-by-step transcript per agent (actions, messages, output, edits), with long output cut to a few lines and a "Show more" button.
+
+### Fixed
+- **The input box no longer falls apart** when the window is resized, or when the line above it holds wide characters (curly quotes). The box is drawn with line wrap off, so a resize cannot re-flow it and leave stray pieces behind.
+- A step's final answer is not printed a second time when it was already shown as a message.
+- Markdown links in an agent's message show as their label in the browser.
+
 ## [0.7.1] - 2026-12-15
 
 ### Fixed

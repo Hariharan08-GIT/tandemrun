@@ -56,7 +56,7 @@ Choose which one plain `tandemrun` starts with `tandemrun ui web` or `tandemrun 
 
 ## First launch
 
-The first time you open Tandemrun (terminal or browser) it looks at your computer, shows which coding agents it found and how many accounts each has, and asks a few quick things: a **colour theme**, which **interface** you want by default, which agent should **plan** the work, and whether it should run **on its own** or ask first. It also asks whether you **trust the folder** you are in. Everything can be changed later (`/settings` in the terminal, the Theme menu and Advanced page in the browser, or `tandemrun theme <name>`). Themes: `tandem`, `ember`, `ocean`, `violet`, `forest`, `mono`, `terminal` (your terminal's own colours), `system` (your computer's light or dark setting in the browser), `omarchy` (matches your Omarchy theme), or any `#rrggbb`.
+The first time you open Tandemrun (terminal or browser) it looks at your computer, shows which coding agents it found and how many accounts each has, and asks a few quick things: a **colour theme**, which **interface** you want by default, which agent should **plan** the work, whether it should run **on its own** or ask first, and **how much you want to see** while agents work (quiet, normal, detailed or everything). It also asks whether you **trust the folder** you are in. Everything can be changed later (`/settings` in the terminal, the Theme menu and Advanced page in the browser, or `tandemrun theme <name>`). Themes: `tandem`, `ember`, `ocean`, `violet`, `forest`, `mono`, `terminal` (your terminal's own colours), `system` (your computer's light or dark setting in the browser), `omarchy` (matches your Omarchy theme), or any `#rrggbb`.
 
 ## 3. Make it yours (all optional)
 
@@ -77,3 +77,17 @@ The first time you open Tandemrun (terminal or browser) it looks at your compute
 - [Custom agents](agents.md)
 - [Security model](security.md)
 - [Troubleshooting](troubleshooting.md)
+
+
+## How much you see while agents work
+
+Tandemrun can show as little or as much of the agents' work as you like. Four levels:
+
+| Level | You see |
+| --- | --- |
+| **Quiet** | The plan, who is working on what, and the result. |
+| **Normal** | Plus every action an agent takes: reading a file, editing, running a command. |
+| **Detailed** (default) | Plus everything each agent says, the head's reasoning, and the full answer of every step. |
+| **Everything** | Plus what commands printed, the lines each edit added and removed, and the agents' thoughts. |
+
+Change it with `/verbosity` in the terminal, `tandemrun verbosity <level>`, or the switch above the plan on a run page. Runs are stored at full detail, so you can open an old run in the browser and read it at any level.

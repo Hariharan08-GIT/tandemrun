@@ -63,16 +63,9 @@ Want to hack on Tandemrun itself? Run it from source: see [CONTRIBUTING](CONTRIB
 
 ## How a run works
 
-```mermaid
-flowchart LR
-  A([You describe a task]) --> B[Head agent plans]
-  B --> C[Read-only steps<br/>run in parallel]
-  C --> D[Editing steps<br/>one at a time,<br/>a commit per step]
-  D --> E[Tandemrun runs<br/>your tests]
-  E --> F{All good?}
-  F -- yes --> G([You review the diff<br/>and merge])
-  F -- no --> H[Head adds fix steps<br/>or gives up] --> C
-```
+<p align="center">
+  <img src="docs/images/how-a-run-works.png" alt="Flowchart: you describe a task; the head agent plans; read-only steps run in parallel; editing steps run one at a time with a commit each; Tandemrun runs your tests; if all is good you review the diff and merge, otherwise the head adds fix steps and the loop runs again" width="900">
+</p>
 
 Every run lives in its own **git worktree**. Timeouts, stuck-agent detection, the sandbox settings, the test run and the final verdict are enforced by plain code, not by an AI: the head can plan, but it cannot declare success over failing tests. Details in [How it works](docs/concepts.md).
 

@@ -45,10 +45,14 @@ Type what you want, press **Build it**, watch the team work, then review the dif
 **In the terminal:**
 
 ```bash
-tandemrun run "Add a search box to the header that filters the product list"
+tandemrun shell
 ```
 
-Choose which one plain `tandemrun` starts with `tandemrun ui web` or `tandemrun ui cli` (you can switch any time; type `:web` at the terminal prompt to jump to the browser).
+This opens an interactive session in your project folder. Type what you want and watch every agent's steps live. Afterwards, just keep typing: the next message continues the same work. Useful commands inside it: `/diff` (see the changes), `/merge` (keep them), `/new` (start fresh), `/runs`, `/agents`, `/doctor`, `/config`, `/cd <folder>`, `/test <command>`, `/web` (jump to the browser) and `/help` for the full list. Start a line with `!` to run a shell command. Ctrl-C stops a running run and keeps you in the session; press it twice at the prompt (or type `/exit`) to leave.
+
+For a single one-off run without a session: `tandemrun run "Add a search box to the header"`.
+
+Choose which one plain `tandemrun` starts with `tandemrun ui web` or `tandemrun ui cli` (you can switch any time).
 
 ## 3. Make it yours (all optional)
 

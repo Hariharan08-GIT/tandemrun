@@ -51,11 +51,13 @@ cd ~/my-project           # any git repository with at least one commit
 tandemrun web               # opens http://localhost:4318
 ```
 
-Prefer the terminal?
+Prefer the terminal? Start an interactive session, like a chat with your team:
 
 ```bash
-tandemrun run "Add a search box to the header that filters the product list"
+tandemrun shell
 ```
+
+Type what you want built and watch each agent work, live. When it finishes, keep typing to change or extend it: the next message builds on the last. Slash commands run everything else (`/diff`, `/merge`, `/runs`, `/agents`, `/doctor`, `/config`, `/cd`, `/test`, `/new`, `/help`), `!cmd` runs a shell command, Tab completes, and Ctrl-C stops a run without leaving. For a single one-off run: `tandemrun run "<task>"`.
 
 Want to hack on Tandemrun itself? Run it from source: see [CONTRIBUTING](CONTRIBUTING.md).
 
@@ -135,7 +137,7 @@ Save it in `~/.config/tandemrun/agents/`, run `tandemrun agent check mycoder`, a
 
 ```text
 tandemrun web                     browser interface          tandemrun doctor | ping     check setup / test each agent
-tandemrun run "<task>"            one run in the terminal    tandemrun agents | agent …  list agents / manage custom ones
+tandemrun shell                   interactive terminal session   tandemrun agents | agent …  list agents / manage custom ones
 tandemrun calibrate [--full]      measure your agents        tandemrun preset|config     customise
 tandemrun runs | show <id>        history and timelines      tandemrun init              create a .tandemrun.json
 tandemrun service install         keep running in background tandemrun ui web|cli        choose the default interface

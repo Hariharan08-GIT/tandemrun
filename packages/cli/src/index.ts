@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startShell } from './shell.ts';
 import { parseArgs } from 'node:util';
 import {
   loadRegistry, detectAll, mergeRun, loadConfig, pingAgents, runDoctor, resolveRunSettings, pluginDir, parseAgentSpec, findSpecFile, withAgents, detectTestCmd, repoStatus,
@@ -33,7 +34,8 @@ const c = { dim: (s: string) => `\x1b[2m${s}\x1b[0m`, b: (s: string) => `\x1b[1m
 
 const HELP = `${c.b('tandemrun')} — one head agent coordinating Claude Code, AGY and Codex
 
-  tandemrun                       start in your chosen interface (cli or web)
+  tandemrun                       start in your chosen interface (cli: an interactive session; web: the browser)
+  tandemrun shell                 the interactive session, whatever your chosen interface
   tandemrun web [--no-open]       start the browser interface
   tandemrun run "<task>"          plan with the head agent and run   [--test "<cmd>"] [--repo <dir>]
   tandemrun agents                show detected agents and AGY account slots
@@ -122,33 +124,46 @@ async function confirm(plan: { steps: unknown[] }): Promise<boolean> {
   return a === 'y' || a === 'yes';
 }
 
-async function cmdRun(task: string, repo: string, test?: string) {
+/** Terminal-friendly text: markdown links become their label. */
+const plain = (t: string) => t.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '');
+
+export interface RunExtras { signal?: AbortSignal | undefined; approve?: ((plan: { steps: unknown[] }) => Promise<boolean>) | undefined; fromBranch?: string | undefined; context?: string | undefined }
+
+/** Plans and runs one task in-process and prints the live feed. Returns null when it could not start (the reason is printed). */
+async function execRun(task: string, repo: string, test: string | undefined, x: RunExtras = {}) {
   const reg = loadRegistry();
   const slots = await slotsByAgent();
-  if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "tandemrun doctor".')); process.exit(2); }
+  if (!Object.values(slots).some((l) => l?.length)) { console.error(c.bad('No agents found. Run "tandemrun doctor".')); return null; }
   const st = repoStatus(repo);
-  if (!st.isRepo || !st.hasCommit) { console.error(c.bad(`${repo} is not a git project with at least one commit. In the browser, "Set it up for me" fixes this; or run: git init && git add -A && git commit -m init`)); process.exit(2); }
+  if (!st.isRepo || !st.hasCommit) { console.error(c.bad(`${repo} is not a git project with at least one commit. In the browser, "Set it up for me" fixes this; or run: git init && git add -A && git commit -m init`)); return null; }
   const known = { ids: reg.ids(), efforts: reg.efforts() };
   const rs = resolveRunSettings(withAgents(loadConfig(), reg.adapters), st.root!, { testCmd: test, known });
   for (const w of rs.project.warnings) console.log(c.dim(`.tandemrun.json: ${w}`));
   const store = new Store();
-  const src = { you: '', project: ' (from .tandemrun.json)', detected: ' (auto-detected)', none: '' }[rs.testSource];
-  console.log(c.dim(`autonomy: ${rs.cfg.autonomy}; tests: ${rs.testCmd ?? 'none found'}${src}; agents work in an isolated git worktree, never on your checkout.\n`));
-  const report = await runTask(rs.cfg, { task, repoDir: st.root!, testCmd: rs.testCmd, setupCmd: rs.setupCmd }, { slots, store, adapters: reg.adapters, onEvent: render, approve: confirm });
-  console.log(`\n${report.ok ? c.ok('RESULT: ready for your review') : c.bad('RESULT: needs attention')}  ${c.dim(report.reason)}`);
-  for (const s of report.steps) console.log(`  ${s.status === 'done' ? c.ok('✔') : c.bad('✘')} ${s.id.padEnd(4)} ${(s.slot ?? s.agent).padEnd(8)} ${s.mode === 'write' ? 'write' : 'read '} ${c.dim(s.summary.split('\n')[0]!.slice(0, 80))}`);
-  if (report.merged) {
-    console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
-    console.log(`  ${c.ok('merged')} into ${report.merged.into}: the files are in ${c.b(st.root!)}`);
-  } else if (!report.cancelled) {
-    console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
-    console.log(`  branch:        ${report.branch}   (one commit per write step)`);
-    console.log(`  review it:     git diff ${report.base.slice(0, 8)} ${report.branch}`);
-    console.log(`  merge it:      tandemrun merge ${report.id}`);
-  }
-  console.log(`  details:       tandemrun show ${report.id}`);
-  store.close();
-  process.exit(report.ok ? 0 : 1);
+  try {
+    const src = { you: '', project: ' (from .tandemrun.json)', detected: ' (auto-detected)', none: '' }[rs.testSource];
+    console.log(c.dim(`autonomy: ${rs.cfg.autonomy}; tests: ${rs.testCmd ?? 'none found'}${src}; agents work in an isolated git worktree, never on your checkout.\n`));
+    const report = await runTask(rs.cfg, { task, repoDir: st.root!, testCmd: rs.testCmd, setupCmd: rs.setupCmd, fromBranch: x.fromBranch, context: x.context },
+      { slots, store, adapters: reg.adapters, onEvent: render, approve: x.approve ?? confirm, signal: x.signal });
+    console.log(`\n${report.ok ? c.ok('RESULT: ready for your review') : c.bad('RESULT: needs attention')}  ${c.dim(report.reason)}`);
+    for (const s of report.steps) console.log(`  ${s.status === 'done' ? c.ok('✔') : c.bad('✘')} ${s.id.padEnd(4)} ${(s.slot ?? s.agent).padEnd(8)} ${s.mode === 'write' ? 'write' : 'read '} ${c.dim(plain(s.summary.split('\n')[0]!).slice(0, 80))}`);
+    if (report.merged) {
+      console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
+      console.log(`  ${c.ok('merged')} into ${report.merged.into}: the files are in ${c.b(st.root!)}`);
+    } else if (!report.cancelled) {
+      console.log(`\n  files changed: ${report.changedFiles.join(', ') || '(none)'}`);
+      console.log(`  branch:        ${report.branch}   (one commit per write step)`);
+      console.log(`  review it:     git diff ${report.base.slice(0, 8)} ${report.branch}`);
+      console.log(`  merge it:      tandemrun merge ${report.id}`);
+    }
+    console.log(`  details:       tandemrun show ${report.id}`);
+    return report;
+  } finally { store.close(); }
+}
+
+async function cmdRun(task: string, repo: string, test?: string) {
+  const report = await execRun(task, repo, test);
+  process.exit(!report ? 2 : report.ok ? 0 : 1);
 }
 
 function cmdRuns() {
@@ -156,7 +171,7 @@ function cmdRuns() {
   const runs = store.listRuns(15);
   if (!runs.length) console.log('no runs yet');
   for (const r of runs) {
-    const icon = r.status === 'done' ? c.ok('✔') : r.status === 'running' ? '…' : c.bad('✘');
+    const icon = r.status === 'done' || r.status === 'merged' ? c.ok('✔') : r.status === 'running' ? '…' : c.bad('✘');
     console.log(`${icon} ${r.id}  ${r.status.padEnd(11)} ${c.dim(new Date(r.startedAt).toLocaleString())}  ${r.task.slice(0, 60)}`);
   }
   store.close();
@@ -206,13 +221,9 @@ async function cmdPool(sub?: string, slotId?: string) {
   store.close();
 }
 
-async function cmdStart(ui: UiMode) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const task = (await rl.question(c.b('What do you want built? ') + c.dim('(type :web to switch to the browser) '))).trim();
-  rl.close();
-  if (!task) return;
-  if (task === ':web') { setConfig({ ui: 'web' }); return cmdWeb(true); }
-  await cmdRun(task, process.cwd());
+async function cmdStart() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) { console.log(HELP); return; }
+  await startShell({ c, version: ownVersion(), execRun, switchToWeb: () => { setConfig({ ui: 'web' }); return cmdWeb(true); }, cleanups });
 }
 
 const API_PORT = 4317, WEB_PORT = 4318;
@@ -516,8 +527,9 @@ async function main() {
     case undefined: case 'start': {
       const ui = (values.ui ?? loadConfig().ui) as UiMode;
       if (ui !== 'cli' && ui !== 'web') bad(String(ui));
-      return ui === 'web' ? cmdWeb(!values['no-open']) : cmdStart(ui);
+      return ui === 'web' ? cmdWeb(!values['no-open']) : cmdStart();
     }
+    case 'shell': return cmdStart();
     case 'web': return cmdWeb(!values['no-open']);
     case 'run': if (!a) { console.error('usage: tandemrun run "<task>"'); process.exit(2); }
       return cmdRun(a, resolve(values.repo ?? process.cwd()), values.test);

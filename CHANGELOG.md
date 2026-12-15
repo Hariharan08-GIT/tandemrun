@@ -2,6 +2,14 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/) (pre-1.0: minor versions may change behaviour).
 
+## [0.5.0] - 2026-12-15
+
+### Added
+- **An interactive terminal session.** `tandemrun shell` (and plain `tandemrun` when your interface is `cli`) opens a Claude Code style session in your project: type what you want and see every agent's steps live; the next message continues the same work (`/new` starts fresh). Slash commands reach everything else (`/diff`, `/merge`, `/runs`, `/show`, `/agents`, `/pool`, `/doctor`, `/config`, `/preset`, `/scores`, `/ping`, `/calibrate`, `/agent`, `/init`, `/cd`, `/test`, `/web`, `/help`), `!cmd` runs a shell command, Tab completes, history is remembered between sessions, Ctrl-C stops the current run without leaving, and plan approval is asked inline when autonomy is "approve".
+
+### Fixed
+- `tandemrun runs` showed merged runs with a red cross. Step summaries in the terminal no longer print raw markdown links.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added
